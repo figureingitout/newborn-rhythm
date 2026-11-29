@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.8.1', notes: ['Optional reminder intervals by time of day. First enable copies your current interval into every period. Review current and proposed values before choosing which patterns to apply. Unselected periods stay unchanged. Today and notifications share the same calculation. These are reminders, not feeding targets.'] },
   { v: '0.8.0', notes: ['Reports (More): see a day, week or month at a glance. Feeds, bottle and pumped ounces, diapers and sleep, with daily bars and averages. No goals or targets. Share a text summary, for example before a doctor visit.'] },
   { v: '0.7.4', notes: ['Supplies: scan a product barcode to look it up, see its name and photo, and get links to buy it (Amazon, Target, Walmart, Google Shopping). One tap adds it to your supplies list.'] },
   { v: '0.7.3', notes: ['Apple Calendar link: tap the calendar icon on any reminder in Schedule to add it to your iPhone Calendar, or turn on the switch to add new reminders automatically. Deleting a reminder here also removes the Calendar event this app added. It only affects the phone you do it on.'] },

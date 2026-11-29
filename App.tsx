@@ -12,6 +12,8 @@ import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import { DateField, TimeField } from './lib/pickers';
 import { CHANGELOG } from './lib/changelog';
+import { normalize, hoursFor } from './lib/feedingIntervals';
+import ReminderControls from './screens/ReminderControls';
 import More from './screens/More';
 import Ask from './screens/Ask';
 import Schedule from './screens/Schedule';
@@ -170,12 +172,12 @@ async function syncNotifications(familyId: string) {
   } catch {}
 }
 
-type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number };
+type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number; smart?: boolean; timeOfDayInitialized?: boolean; blocks?: Record<string, number> };
 const FEED_DEFAULT: FeedCfg = { on: true, hours: 3, lead: 15, alarm: true, snooze: 10 };
 function useFeedCfg() {
-  const [cfg, setCfg] = useState<FeedCfg>(FEED_DEFAULT);
-  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg({ ...FEED_DEFAULT, ...JSON.parse(v) }); }).catch(() => {}); }, []);
-  const update = (c: FeedCfg) => { setCfg(c); AsyncStorage.setItem('feed_cfg', JSON.stringify(c)).catch(() => {}); };
+  const [cfg, setCfg] = useState<FeedCfg>(normalize(FEED_DEFAULT));
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(normalize({ ...FEED_DEFAULT, ...JSON.parse(v) })); }).catch(() => {}); }, []);
+  const update = (c: FeedCfg) => { const next = normalize(c); setCfg(next); AsyncStorage.setItem('feed_cfg', JSON.stringify(next)).catch(() => {}); };
   return { cfg, update };
 }
 
@@ -190,7 +192,8 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
   try {
     await clearFeedNotes();
     if (!cfg.on || !lastStart) return;
-    const when = new Date(+new Date(lastStart) + cfg.hours * 3600000);
+    const hours = hoursFor(cfg, new Date(lastStart));
+    const when = new Date(+new Date(lastStart) + hours * 3600000);
     if (+when <= Date.now()) return;
     if (!(await ensurePermission())) return;
     if (cfg.lead > 0) {
@@ -205,7 +208,7 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
     }
     await Notifications.scheduleNotificationAsync({
       identifier: 'next-feed',
-      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${cfg.hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
       trigger: dateTrigger(when),
     });
     if (cfg.alarm) {
@@ -287,7 +290,7 @@ export default function App() {
   }, [session]);
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
-  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, baby?.name]);
+  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
 
   if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   if (!session) return <Auth t={t} />;
@@ -303,7 +306,7 @@ export default function App() {
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
         {tab === 'More' && (
           <More
-            t={t} familyId={familyId} baby={baby}
+            t={t} familyId={familyId} baby={baby} feed={feed} setFeed={setFeed}
             sync={() => syncNotifications(familyId)}
             renderSettings={() => <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
           />
@@ -734,10 +737,11 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind));
   const lastDiaper = entries.find((e: Draft) => e.kind === 'pee' || e.kind === 'poop');
   const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
-  const nextAt = lastFeed ? +new Date(lastFeed.at) + feed.hours * 3600000 : 0;
+  const feedHours = lastFeed ? hoursFor(feed, new Date(lastFeed.at)) : feed.hours;
+  const nextAt = lastFeed ? +new Date(lastFeed.at) + feedHours * 3600000 : 0;
   const nextDiff = Math.round((nextAt - Date.now()) / 60000);
   const overdue = nextDiff < 0;
-  const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feed.hours * 3600000) : 0;
+  const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feedHours * 3600000) : 0;
   const since8 = dayStart8();
   const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
   const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
@@ -866,7 +870,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
               <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
             </Ring>
             <View style={{ marginLeft: 14, flex: 1 }}>
-              <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next feed (every {feed.hours}h from the start)</Text>
+              <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next reminder ({feedHours}h from the feed start)</Text>
               <Text style={{ color: overdue ? t.ink : t.text, fontFamily: F.bold, marginTop: 2, fontSize: 17 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
             </View>
           </Card>
@@ -1104,6 +1108,8 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         </View>
         <Text style={{ color: t.sub }}>Press and hold the feed-time notification to see Snooze.</Text>
       </Card>
+
+      <ReminderControls t={t} feed={feed} setFeed={setFeed} />
 
       <Text style={[s.h2, { color: t.text }]}>Baby</Text>
       <PhotoControls t={t} familyId={familyId} baby={baby} uri={photoUri} onChange={onChange} />
