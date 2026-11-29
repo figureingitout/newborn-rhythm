@@ -232,7 +232,7 @@ const TABS = [
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
   { k: 'Community', on: 'people', off: 'people-outline' },
   { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
-  { k: 'More', on: 'ellipsis-horizontal-circle', off: 'ellipsis-horizontal-circle-outline' },
+  { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];
 
 export default function App() {
@@ -305,16 +305,10 @@ export default function App() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
         {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
-        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} />}
+        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
-        {tab === 'More' && (
-          <More
-            t={t} familyId={familyId} baby={baby} feed={feed} setFeed={setFeed}
-            sync={() => syncNotifications(familyId)}
-            renderSettings={() => <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
-          />
-        )}
+        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
       </View>
       <Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>
         <Ionicons name="chatbox-ellipses-outline" size={20} color={t.accent} />
