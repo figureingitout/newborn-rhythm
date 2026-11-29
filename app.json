@@ -2,12 +2,16 @@
   "expo": {
     "name": "Newborn Rhythm",
     "slug": "newborn-rhythm",
-    "version": "0.7.2",
+    "version": "0.7.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": { "image": "./assets/icon.png", "resizeMode": "contain", "backgroundColor": "#FBE9F1" },
     "ios": { "bundleIdentifier": "com.figureingitout.newbornrhythm", "supportsTablet": false },
-    "plugins": ["expo-notifications", ["expo-image-picker", { "photosPermission": "Newborn Rhythm uses your photos so you can add a picture of your baby." }]]
+    "plugins": [
+      "expo-notifications",
+      ["expo-image-picker", { "photosPermission": "Newborn Rhythm uses your photos so you can add a picture of your baby." }],
+      ["expo-calendar", { "calendarPermission": "Newborn Rhythm adds your reminders and appointments to your iPhone Calendar when you ask it to." }]
+    ]
   }
 }
