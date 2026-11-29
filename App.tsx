@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, Animated, AppState, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
@@ -11,6 +11,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+import { CHANGELOG } from './lib/changelog';
 import More from './screens/More';
 import Ask from './screens/Ask';
 
@@ -153,7 +154,7 @@ async function syncNotifications(familyId: string) {
     if (!(await ensurePermission())) return;
     const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
     const all = await Notifications.getAllScheduledNotificationsAsync();
-    for (const n of all) if (n.identifier !== 'next-feed' && n.identifier !== 'next-feed-prep') await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    for (const n of all) if (n.identifier.startsWith('sched-')) await Notifications.cancelScheduledNotificationAsync(n.identifier);
     for (const i of data ?? []) {
       const lead = i.remind_minutes_before ?? 10;
       const d = new Date(+new Date(i.starts_at) - lead * 60000);
@@ -168,18 +169,25 @@ async function syncNotifications(familyId: string) {
   } catch {}
 }
 
-type FeedCfg = { on: boolean; hours: number; lead: number };
+type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number };
+const FEED_DEFAULT: FeedCfg = { on: true, hours: 3, lead: 15, alarm: true, snooze: 10 };
 function useFeedCfg() {
-  const [cfg, setCfg] = useState<FeedCfg>({ on: true, hours: 3, lead: 15 });
-  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg({ on: true, hours: 3, lead: 15, ...JSON.parse(v) }); }).catch(() => {}); }, []);
+  const [cfg, setCfg] = useState<FeedCfg>(FEED_DEFAULT);
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg({ ...FEED_DEFAULT, ...JSON.parse(v) }); }).catch(() => {}); }, []);
   const update = (c: FeedCfg) => { setCfg(c); AsyncStorage.setItem('feed_cfg', JSON.stringify(c)).catch(() => {}); };
   return { cfg, update };
 }
 
+const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
+const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
+const clearFeedNotes = async () => {
+  for (const id of ['next-feed', 'next-feed-prep', 'next-feed-snooze', ...REPEAT_IDS]) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} }
+};
+const dateTrigger = (d: Date): any => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: d });
+
 async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
   try {
-    await Notifications.cancelScheduledNotificationAsync('next-feed');
-    await Notifications.cancelScheduledNotificationAsync('next-feed-prep');
+    await clearFeedNotes();
     if (!cfg.on || !lastStart) return;
     const when = new Date(+new Date(lastStart) + cfg.hours * 3600000);
     if (+when <= Date.now()) return;
@@ -190,15 +198,24 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
         await Notifications.scheduleNotificationAsync({
           identifier: 'next-feed-prep',
           content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.` },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: prep },
+          trigger: dateTrigger(prep),
         });
       }
     }
     await Notifications.scheduleNotificationAsync({
       identifier: 'next-feed',
-      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${cfg.hours}h since the last one started).` },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
+      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${cfg.hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+      trigger: dateTrigger(when),
     });
+    if (cfg.alarm) {
+      for (let i = 0; i < REPEAT_IDS.length; i++) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: REPEAT_IDS[i],
+          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
+        });
+      }
+    }
   } catch {}
 }
 
@@ -224,11 +241,37 @@ export default function App() {
   const { entries, load } = useLogs(familyId && baby ? familyId : null);
   const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
   const photoUri = usePhoto(baby?.photo_path);
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
+  const nameRef = useRef('Baby');
+  nameRef.current = baby?.name ?? 'Baby';
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    Notifications.setNotificationCategoryAsync('feed', [
+      { identifier: 'snooze', buttonTitle: 'Snooze', options: { opensAppToForeground: false } },
+      { identifier: 'open', buttonTitle: 'Open app', options: { opensAppToForeground: true } },
+    ]).catch(() => {});
+    const sub = Notifications.addNotificationResponseReceivedListener(async (r) => {
+      if (r.actionIdentifier !== 'snooze') return;
+      try {
+        await clearRepeats();
+        const m = feedRef.current.snooze || 10;
+        await Notifications.cancelScheduledNotificationAsync('next-feed-snooze');
+        await Notifications.scheduleNotificationAsync({
+          identifier: 'next-feed-snooze',
+          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          trigger: dateTrigger(new Date(Date.now() + m * 60000)),
+        });
+      } catch {}
+    });
+    const app = AppState.addEventListener('change', (st) => { if (st === 'active') clearRepeats(); });
+    return () => { sub.remove(); app.remove(); };
   }, []);
 
   const loadFamily = useCallback(async () => {
@@ -243,7 +286,7 @@ export default function App() {
   }, [session]);
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
-  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, baby?.name]);
+  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, baby?.name]);
 
   if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   if (!session) return <Auth t={t} />;
@@ -1005,6 +1048,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
   const [custom, setCustom] = useState('');
   const [uname, setUname] = useState('');
   const [curUname, setCurUname] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(false);
   const unit: Unit = prefs.unit;
   useEffect(() => {
     supabase.from('families').select('invite_code').eq('id', familyId).then(({ data }) => setCode(data?.[0]?.invite_code ?? ''));
@@ -1085,6 +1129,16 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {[[0, 'Off'], [10, '10 min'], [15, '15 min'], [30, '30 min']].map(([v, l]) => <Chip key={String(v)} t={t} label={l} on={feed.lead === v} onPress={() => { tap(); setFeed({ ...feed, lead: v as number }); }} />)}
         </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+          <Text style={{ color: t.text, fontSize: 16, flex: 1, paddingRight: 10 }}>Repeat at feed time</Text>
+          <Switch value={feed.alarm} onValueChange={(v) => setFeed({ ...feed, alarm: v })} trackColor={{ true: t.accent, false: t.line }} />
+        </View>
+        <Text style={{ color: t.sub, marginTop: 6 }}>Sends the feed-time alert again every 2 minutes, up to 3 more times, until you open the app. It is marked time-sensitive, but an iPhone on silent can still hold it back. A true ringing alarm is planned.</Text>
+        <Text style={{ color: t.sub, marginTop: 14, marginBottom: 8 }}>Snooze button length</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {[5, 10, 15].map((m) => <Chip key={m} t={t} label={`${m} min`} on={feed.snooze === m} onPress={() => { tap(); setFeed({ ...feed, snooze: m }); }} />)}
+        </View>
+        <Text style={{ color: t.sub }}>Press and hold the feed-time notification to see Snooze.</Text>
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Baby</Text>
@@ -1119,6 +1173,15 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       <View style={{ height: 20 }} />
       <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
       <Text style={{ color: t.sub, textAlign: 'center', marginTop: 16, fontSize: 12 }}>Newborn Rhythm version {VERSION}</Text>
+      <Pressable onPress={() => { tap(); setShowLog(!showLog); }} hitSlop={10}>
+        <Text style={{ color: t.sub, textAlign: 'center', marginTop: 12, fontSize: 11, opacity: 0.7 }}>{showLog ? 'Hide version history' : 'Version history'}</Text>
+      </Pressable>
+      {showLog && CHANGELOG.map((c) => (
+        <View key={c.v} style={{ marginTop: 12, paddingHorizontal: 8 }}>
+          <Text style={{ color: t.sub, fontSize: 12, fontFamily: F.bold }}>{c.v}</Text>
+          {c.notes.map((n, i) => <Text key={i} style={{ color: t.sub, fontSize: 12, lineHeight: 17, marginTop: 2 }}>• {n}</Text>)}
+        </View>
+      ))}
     </ScrollView>
   );
 }
