@@ -1,0 +1,112 @@
+name: Complete 0.8.1 source integration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/complete-081.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: complete-081
+  cancel-in-progress: false
+jobs:
+  integrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply guarded source edits
+        run: |
+          python3 - <<'PY'
+          import hashlib,pathlib
+          p=pathlib.Path('App.tsx'); old=p.read_text()
+          assert hashlib.sha1(('blob '+str(len(old.encode()))+'\0').encode()+old.encode()).hexdigest()=='de05f02638b45991d1c619f38821130b11793d9b','App changed; review required'
+          edits=[("import { CHANGELOG } from './lib/changelog';","import { CHANGELOG } from './lib/changelog';\nimport { normalize, hoursFor } from './lib/feedingIntervals';\nimport ReminderControls from './screens/ReminderControls';"),("type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number };","type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number; smart?: boolean; timeOfDayInitialized?: boolean; blocks?: Record<string, number> };"),("useState<FeedCfg>(FEED_DEFAULT)","useState<FeedCfg>(normalize(FEED_DEFAULT))"),("setCfg({ ...FEED_DEFAULT, ...JSON.parse(v) })","setCfg(normalize({ ...FEED_DEFAULT, ...JSON.parse(v) }))"),("const update = (c: FeedCfg) => { setCfg(c); AsyncStorage.setItem('feed_cfg', JSON.stringify(c)).catch(() => {}); };","const update = (c: FeedCfg) => { const next = normalize(c); setCfg(next); AsyncStorage.setItem('feed_cfg', JSON.stringify(next)).catch(() => {}); };"),("const when = new Date(+new Date(lastStart) + cfg.hours * 3600000);","const hours = hoursFor(cfg, new Date(lastStart));\n    const when = new Date(+new Date(lastStart) + hours * 3600000);"),("(${cfg.hours}h since the last one started)","(${hours}h since the last one started)"),("[lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, baby?.name]","[lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]"),("t={t} familyId={familyId} baby={baby}\n            sync=","t={t} familyId={familyId} baby={baby} feed={feed} setFeed={setFeed}\n            sync="),("const nextAt = lastFeed ? +new Date(lastFeed.at) + feed.hours * 3600000 : 0;","const feedHours = lastFeed ? hoursFor(feed, new Date(lastFeed.at)) : feed.hours;\n  const nextAt = lastFeed ? +new Date(lastFeed.at) + feedHours * 3600000 : 0;"),("/ (feed.hours * 3600000) : 0;","/ (feedHours * 3600000) : 0;"),("Next feed (every {feed.hours}h from the start)","Next reminder ({feedHours}h from the feed start)"),("      <Text style={[s.h2, { color: t.text }]}>Baby</Text>","      <ReminderControls t={t} feed={feed} setFeed={setFeed} />\n\n      <Text style={[s.h2, { color: t.text }]}>Baby</Text>")]
+          new=old
+          for before,after in edits:
+           assert new.count(before)==1,'Expected one match: '+before
+           new=new.replace(before,after,1)
+          c=pathlib.Path('lib/changelog.ts'); history=c.read_text(); header='export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert history.count(header)==1 and "v: '0.8.1'" not in history,'Unexpected release notes'
+          files={
+          'lib/feedingIntervals.js': '''const keys=['morning','afternoon','evening','overnight'];
+          const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0.5&&n<=12;
+          function period(d){if(!Number.isFinite(+d))throw Error('Invalid date');const h=d.getHours();return h>=5&&h<12?'morning':h>=12&&h<17?'afternoon':h>=17&&h<21?'evening':'overnight';}
+          function normalize(c={}){const hours=valid(c.hours)?c.hours:3,initialized=c.timeOfDayInitialized===true;return {...c,hours,smart:initialized&&c.smart===true,timeOfDayInitialized:initialized,blocks:Object.fromEntries(keys.map(k=>[k,initialized&&valid(c.blocks?.[k])?c.blocks[k]:hours]))};}
+          function enable(c){return {...normalize(c),smart:true,timeOfDayInitialized:true};}
+          function hoursFor(c,d){const n=normalize(c);return n.smart?n.blocks[period(d)]:n.hours;}
+          function apply(c,proposals,selected){if(!selected.length)throw Error('Choose a period');const n=enable(c),blocks={...n.blocks};for(const k of selected){const p=proposals[k];if(!keys.includes(k)||!p||!Number.isInteger(p.samples)||p.samples<5||!valid(p.hours))throw Error('Insufficient or invalid pattern');blocks[k]=Math.round(p.hours*4)/4;}return {...n,blocks};}
+          module.exports={keys,valid,period,normalize,enable,hoursFor,apply};
+          ''',
+          'lib/feedingIntervals.d.ts': '''export function valid(n: unknown): boolean;
+          export function normalize(c?: any): any;
+          export function enable(c: any): any;
+          export function hoursFor(c: any,d: Date): number;
+          export function period(d: Date): string;
+          export function apply(c: any,p: any,selected: string[]): any;
+          ''',
+          'lib/feedingIntervals.test.cjs': '''const a=require('node:assert/strict'),{test}=require('node:test'),r=require('./feedingIntervals');const d=h=>new Date(2026,10,29,h,30);
+          test('baseline preserved',()=>{for(const h of [1,6,13,18,22])a.equal(r.hoursFor({hours:2.75},d(h)),2.75);});
+          test('first enable copies baseline not old presets',()=>a.deepEqual(Object.values(r.enable({hours:2.5,blocks:{overnight:4}}).blocks),[2.5,2.5,2.5,2.5]));
+          test('boundaries',()=>a.deepEqual([4,5,11,12,16,17,20,21].map(h=>r.period(d(h))),['overnight','morning','morning','afternoon','afternoon','evening','evening','overnight']));
+          test('start period determines interval',()=>a.equal(r.hoursFor({hours:3,smart:true,timeOfDayInitialized:true,blocks:{evening:2.5,overnight:4}},d(20)),2.5));
+          test('off restores baseline',()=>a.equal(r.hoursFor({hours:2.5,smart:false,timeOfDayInitialized:true,blocks:{morning:4}},d(8)),2.5));
+          test('selected only and quarter rounding',()=>{const c=r.apply({hours:2.5},{morning:{hours:2.63,samples:5},overnight:{hours:4,samples:6}},['morning']);a.equal(c.blocks.morning,2.75);a.equal(c.blocks.overnight,2.5);});
+          test('too few gaps rejected',()=>a.throws(()=>r.apply({hours:3},{morning:{hours:2,samples:4}},['morning'])));
+          test('empty selection rejected',()=>a.throws(()=>r.apply({hours:3},{},[])));
+          test('re-enable retains reviewed values',()=>a.equal(r.enable({hours:3,timeOfDayInitialized:true,blocks:{overnight:2}}).blocks.overnight,2));
+          test('invalid values guarded',()=>{a.equal(r.normalize({hours:NaN}).hours,3);a.throws(()=>r.period(new Date('invalid')));});
+          ''',
+          'screens/ReminderControls.tsx': '''import React,{useEffect,useState} from 'react';
+          import {Alert,Switch,Text,View} from 'react-native';
+          import {Btn,Card,Input,F} from '../lib/ui';
+          import {normalize,enable,valid} from '../lib/feedingIntervals';
+          const rows=[['morning','Morning: 5 AM–noon'],['afternoon','Afternoon: noon–5 PM'],['evening','Evening: 5–9 PM'],['overnight','Overnight: 9 PM–5 AM']];
+          export default function ReminderControls({t,feed,setFeed}:any){
+           const c=normalize(feed),[draft,setDraft]=useState<Record<string,string>>({});
+           useEffect(()=>setDraft(Object.fromEntries(rows.map(([k])=>[k,String(c.blocks[k])]))),[JSON.stringify(c.blocks)]);
+           const save=()=>{const blocks=Object.fromEntries(rows.map(([k])=>[k,Number((draft[k]||'').replace(',','.'))]));if(Object.values(blocks).some(x=>!valid(x)))return Alert.alert('Check hours','Enter 0.5 to 12 hours for each period.');setFeed({...c,smart:true,timeOfDayInitialized:true,blocks});};
+           return <Card t={t}><Text style={{color:t.text,fontFamily:F.bold,fontSize:18}}>Reminders by time of day</Text><Switch value={c.smart} onValueChange={v=>setFeed(v?enable(c):{...c,smart:false})}/><Text style={{color:t.sub,lineHeight:20}}>Optional. First enable copies your current interval into every period. Uses when the last feed started. These are reminders, not feeding targets or instructions to wait.</Text>{c.smart&&<View>{rows.map(([k,l])=><View key={k}><Text style={{color:t.text,marginTop:12}}>{l}</Text><Input t={t} accessibilityLabel={l+' hours'} keyboardType="decimal-pad" value={draft[k]??''} onChangeText={(v:string)=>setDraft({...draft,[k]:v})}/></View>)}<Btn t={t} label="Save intervals" onPress={save}/></View>}</Card>;
+          }
+          ''',
+          'screens/Patterns.tsx': '''import React,{useEffect,useState} from 'react';
+          import {ActivityIndicator,Alert,Modal,ScrollView,Switch,Text,View} from 'react-native';
+          import {supabase} from '../lib/supabase';
+          import {Btn,Card,F} from '../lib/ui';
+          import {normalize,period,apply} from '../lib/feedingIntervals';
+          const rows=[['morning','Morning'],['afternoon','Afternoon'],['evening','Evening'],['overnight','Overnight']];
+          const median=(a:number[])=>{const b=[...a].sort((x,y)=>x-y),m=Math.floor(b.length/2);return b.length%2?b[m]:(b[m-1]+b[m])/2;};
+          export default function Patterns({t,familyId,feed,setFeed}:any){
+           const [data,setData]=useState<any>(null),[error,setError]=useState(''),[review,setReview]=useState(false),[snapshot,setSnapshot]=useState<any>(null),[selected,setSelected]=useState<string[]>([]),[samples,setSamples]=useState<Record<string,number>>({});const c=normalize(feed);
+           const load=async()=>{setError('');setData(null);const now=new Date();const {data:d,error:e}=await supabase.from('feedings').select('started_at').eq('family_id',familyId).gte('started_at',new Date(+now-14*86400000).toISOString()).lte('started_at',now.toISOString()).order('started_at').limit(1000);if(e){setError(e.message);return;}const starts:number[]=[];for(const x of d??[]){const n=+new Date(x.started_at);if(Number.isFinite(n)&&(!starts.length||n-starts[starts.length-1]>=1800000))starts.push(n);}const gaps:Record<string,number[]>=Object.fromEntries(rows.map(([k])=>[k,[]]));for(let i=1;i<starts.length;i++){const h=(starts[i]-starts[i-1])/3600000;if(h>0&&h<=8)gaps[period(new Date(starts[i-1]))].push(h);}setSamples(Object.fromEntries(rows.map(([k])=>[k,gaps[k].length])));setData(Object.fromEntries(rows.map(([k])=>[k,gaps[k].length>=5?{hours:median(gaps[k]),samples:gaps[k].length}:null])));};
+           useEffect(()=>{load();},[familyId]);
+           const accept=()=>{if(JSON.stringify(normalize(feed))!==JSON.stringify(snapshot))return Alert.alert('Settings changed','Close and reopen the review.');try{setFeed(apply(feed,data,selected));setReview(false);}catch(e:any){Alert.alert('Check selection',e.message);}};
+           return <View style={{flex:1}}><ScrollView contentContainerStyle={{padding:16,paddingBottom:150}}><Text style={{color:t.text,fontFamily:F.heavy,fontSize:30}}>Feeding patterns</Text><Text style={{color:t.sub,marginVertical:12}}>Observed timing from the last 14 days, not a feeding recommendation. Missing logs affect these observations. Reminders never change automatically.</Text>{error?<Text style={{color:t.text}}>{error}</Text>:!data?<ActivityIndicator color={t.accent}/>:rows.map(([k,l])=><Card key={k} t={t}><Text style={{color:t.text,fontFamily:F.bold}}>{l}</Text><Text style={{color:t.sub,marginTop:6}}>{data[k]?'Observed median: '+Math.round(data[k].hours*60)+' minutes ('+samples[k]+' gaps)':'Still learning: '+samples[k]+' of 5 eligible gaps'}</Text><Text style={{color:t.sub}}>Current interval: {c.smart?c.blocks[k]:c.hours} hours</Text></Card>)}{data&&Object.values(data).some(Boolean)&&setFeed&&<Btn t={t} label="Review reminder intervals" onPress={()=>{setSnapshot(c);setSelected([]);setReview(true);}}/>}<View style={{height:12}}/><Btn t={t} soft label="Refresh" onPress={load}/><Text style={{color:t.sub,fontSize:12,marginTop:12}}>Starts less than 30 minutes from the retained start are grouped; gaps over eight hours are excluded. Proposed intervals are rounded to 15 minutes. Unselected periods stay unchanged. Follow your baby's cues and clinician's feeding instructions rather than waiting for a reminder.</Text></ScrollView><Modal visible={review} animationType="slide" presentationStyle="pageSheet" onRequestClose={()=>setReview(false)}><ScrollView style={{backgroundColor:t.bg}} contentContainerStyle={{padding:20,paddingBottom:100}}><Text style={{color:t.text,fontFamily:F.heavy,fontSize:26}}>Review intervals</Text><Text style={{color:t.sub,marginVertical:12}}>Nothing is selected automatically. Applying your selection enables time-of-day reminders on this phone.</Text>{rows.map(([k,l])=><Card key={k} t={t}><Text style={{color:t.text,fontFamily:F.bold}}>{l}</Text><Text style={{color:t.sub,marginVertical:8}}>{snapshot?.smart?snapshot.blocks[k]:snapshot?.hours} hours → {data?.[k]?(Math.round(data[k].hours*4)/4)+' hours (rounded to 15 minutes)':'unchanged; not enough data'}</Text>{data?.[k]&&<Switch value={selected.includes(k)} onValueChange={v=>setSelected(v?[...selected,k]:selected.filter(x=>x!==k))}/>}</Card>)}<Btn t={t} label="Apply selected intervals" onPress={accept}/><View style={{height:12}}/><Btn t={t} soft label="Cancel without changes" onPress={()=>setReview(false)}/></ScrollView></Modal></View>;
+          }
+          '''}
+          for name,content in files.items():
+           target=pathlib.Path(name); target.parent.mkdir(parents=True,exist_ok=True); target.write_text(content)
+          note="\n  { v: '0.8.1', notes: ['Optional reminder intervals by time of day. First enable copies your current interval into every period. Review current and proposed values before choosing which patterns to apply. Unselected periods stay unchanged. Today and notifications share the same calculation. These are reminders, not feeding targets.'] },"
+          p.write_text(new); c.write_text(history.replace(header,header+note,1))
+          PY
+      - name: Test reminder calculation
+        run: |
+          TZ=America/Chicago node --test lib/feedingIntervals.test.cjs
+          TZ=UTC node --test lib/feedingIntervals.test.cjs
+      - name: Commit complete integration
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx lib/changelog.ts lib/feedingIntervals.js lib/feedingIntervals.d.ts lib/feedingIntervals.test.cjs screens/ReminderControls.tsx screens/Patterns.tsx
+          git commit -m 'v0.8.1: complete reviewed time-of-day reminder integration'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main
