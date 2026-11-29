@@ -1,0 +1,16 @@
+name: Start 0.8.1 integration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/start-081.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start integration workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run complete-081.yml --repo ${{ github.repository }} --ref main
