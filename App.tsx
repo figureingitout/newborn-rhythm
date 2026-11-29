@@ -49,7 +49,7 @@ function useTheme(mode: Mode) {
 type T = ReturnType<typeof useTheme>;
 
 type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
+type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
 const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
   nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
   nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
@@ -630,6 +630,12 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
           </View>
         </View>
 
+        {draft.diaper && !editing && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk} onPress={() => setKind(dk)} />)}
+          </View>
+        )}
+
         {draft.pick && !editing && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
             {TILES.map((k) => <Chip key={k} t={t} label={`${META[k].emoji} ${META[k].label}`} on={kind === k} onPress={() => setKind(k)} />)}
@@ -896,21 +902,19 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </Card>
         </View>
 
-        <Label t={t} hint="Tap a tile to add details">Log</Label>
+        <Label t={t} hint="Tap a tile. Change the date or time to log an earlier entry.">Log</Label>
         <View style={s.grid}>
-          {TILES.map((k) => {
-            const on = active.some((e) => e.kind === k);
+          {(['nurseL', 'nurseR', 'bottle', 'sleep', 'diaper', 'pump'] as string[]).map((tk) => {
+            const isD = tk === 'diaper';
+            const k = (isD ? 'pee' : tk) as Kind;
+            const on = !isD && active.some((e) => e.kind === k);
             return (
-              <Press key={k} onPress={() => press(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
-                <Text style={{ fontSize: 28 }}>{META[k].emoji}</Text>
-                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
+              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+                <Text style={{ fontSize: 28 }}>{isD ? '🧷' : META[k].emoji}</Text>
+                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
               </Press>
             );
           })}
-          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null, pick: true }); }} style={[s.tile, { backgroundColor: t.line, borderWidth: 2, borderStyle: 'dashed', borderColor: t.sub }]}>
-            <Ionicons name="add" size={28} color={t.text} />
-            <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 12 }}>Past entry</Text>
-          </Press>
         </View>
 
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>

@@ -6,6 +6,7 @@ import { Btn, Chip, F, Input, KB, tap } from '../lib/ui';
 
 const KINDS: [string, string][] = [['idea', 'Idea'], ['problem', 'Problem'], ['love', 'Love it']];
 const VERSION: string = require('../app.json').expo.version;
+const SHOW_SCREENSHOT = false; // set to true to bring back the screenshot button
 
 export default function FeedbackModal({ t, familyId, screen, onClose }: any) {
   const [kind, setKind] = useState('idea');
@@ -66,7 +67,7 @@ export default function FeedbackModal({ t, familyId, screen, onClose }: any) {
           {KINDS.map(([k, l]) => <Chip key={k} t={t} label={l} on={kind === k} onPress={() => setKind(k)} />)}
         </View>
         <Input t={t} placeholder="What is on your mind?" value={msg} onChangeText={setMsg} multiline maxLength={2000} style={{ minHeight: 120, textAlignVertical: 'top' }} />
-        {shot ? (
+        {!SHOW_SCREENSHOT ? null : shot ? (
           <View style={{ marginVertical: 12 }}>
             <Image source={{ uri: shot.uri }} style={{ width: '100%', height: 240, borderRadius: 14 }} resizeMode="contain" />
             <Pressable onPress={() => setShot(null)} style={{ marginTop: 8 }}><Text style={{ color: t.accent, fontFamily: F.bold }}>Remove screenshot</Text></Pressable>

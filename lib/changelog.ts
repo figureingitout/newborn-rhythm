@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.8.4', notes: ['Today: Pee and Poop are now one Diaper tile. Pick which one inside. The Past entry tile is gone: change the date or time in any tile to log an earlier entry.', 'Feedback: the screenshot button is hidden for now. It will come back later.'] },
   { v: '0.8.3', notes: ['Schedule: the Time field now starts at your phone\'s current time and keeps following the clock until you choose a time yourself.'] },
   { v: '0.8.2', notes: ['Feedback can now include a screenshot. The feedback bubble sits a little higher so it no longer crowds the tab bar.'] },
   { v: '0.8.1', notes: ['Optional reminder intervals by time of day. First enable copies your current interval into every period. Review current and proposed values before choosing which patterns to apply. Unselected periods stay unchanged. Today and notifications share the same calculation. These are reminders, not feeding targets.'] },
