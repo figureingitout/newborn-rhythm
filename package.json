@@ -1,6 +1,6 @@
 {
   "name": "newborn-rhythm",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "main": "index.js",
   "scripts": { "start": "expo start", "ios": "expo run:ios" },
   "dependencies": {
@@ -13,6 +13,7 @@
     "expo-clipboard": "*",
     "expo-font": "*",
     "expo-haptics": "*",
+    "expo-image-picker": "*",
     "expo-linear-gradient": "*",
     "expo-notifications": "*",
     "expo-secure-store": "*",

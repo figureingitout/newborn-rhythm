@@ -8,11 +8,10 @@ import { Card, F, s, tap } from '../lib/ui';
 const ROWS: [string, string, string, string][] = [
   ['Visits', '🩺', 'Doctor visits', 'Weight, length, vaccines and notes'],
   ['Inventory', '📦', 'Supplies', 'Diapers, formula and a shopping list'],
-  ['Tips', '💡', 'Tips', 'Short, sourced advice'],
-  ['Settings', '⚙️', 'Settings', 'Theme, units, reminders and family'],
+  ['Settings', '⚙️', 'Settings', 'Photo, theme, units, reminders and family'],
 ];
 
-export default function More({ t, familyId, baby, renderTips, renderSettings, sync }: any) {
+export default function More({ t, familyId, baby, renderSettings, sync }: any) {
   const [sub, setSub] = useState<string | null>(null);
   if (sub) {
     return (
@@ -23,7 +22,6 @@ export default function More({ t, familyId, baby, renderTips, renderSettings, sy
         </Pressable>
         {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
         {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
-        {sub === 'Tips' && renderTips()}
         {sub === 'Settings' && renderSettings()}
       </View>
     );
