@@ -1,0 +1,48 @@
+import React, { useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Visits from './Visits';
+import Inventory from './Inventory';
+import { Card, F, s, tap } from '../lib/ui';
+
+const ROWS: [string, string, string, string][] = [
+  ['Visits', '🩺', 'Doctor visits', 'Weight, length, vaccines and notes'],
+  ['Inventory', '📦', 'Supplies', 'Diapers, formula and a shopping list'],
+  ['Tips', '💡', 'Tips', 'Short, sourced advice'],
+  ['Settings', '⚙️', 'Settings', 'Theme, units, reminders and family'],
+];
+
+export default function More({ t, familyId, baby, renderTips, renderSettings, sync }: any) {
+  const [sub, setSub] = useState<string | null>(null);
+  if (sub) {
+    return (
+      <View style={{ flex: 1 }}>
+        <Pressable onPress={() => { tap(); setSub(null); }} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, paddingBottom: 0 }}>
+          <Ionicons name="chevron-back" size={22} color={t.accent} />
+          <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16 }}>More</Text>
+        </Pressable>
+        {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
+        {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
+        {sub === 'Tips' && renderTips()}
+        {sub === 'Settings' && renderSettings()}
+      </View>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
+      <Text style={[s.h1, { color: t.text }]}>More</Text>
+      {ROWS.map(([k, e, title, body]) => (
+        <Pressable key={k} onPress={() => { tap(); setSub(k); }}>
+          <Card t={t} style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={{ fontSize: 30, marginRight: 14 }}>{e}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 17 }}>{title}</Text>
+              <Text style={{ color: t.sub, marginTop: 2 }}>{body}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={t.sub} />
+          </Card>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
