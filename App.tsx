@@ -10,7 +10,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
+import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import More from './screens/More';
+import Ask from './screens/Ask';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -221,6 +223,7 @@ export default function App() {
   const { cfg: feed, update: setFeed } = useFeedCfg();
   const { entries, load } = useLogs(familyId && baby ? familyId : null);
   const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
+  const photoUri = usePhoto(baby?.photo_path);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
@@ -234,7 +237,7 @@ export default function App() {
     const fid = m?.[0]?.family_id ?? null;
     setFamilyId(fid);
     if (fid) {
-      const { data: b } = await supabase.from('babies').select('id,name,birth_date').eq('family_id', fid).limit(1);
+      const { data: b } = await supabase.from('babies').select('id,name,birth_date,photo_path').eq('family_id', fid).limit(1);
       setBaby(b?.[0] ?? null);
     }
   }, [session]);
@@ -250,7 +253,7 @@ export default function App() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
-        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
+        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
@@ -258,8 +261,7 @@ export default function App() {
           <More
             t={t} familyId={familyId} baby={baby}
             sync={() => syncNotifications(familyId)}
-            renderTips={() => <Tips t={t} />}
-            renderSettings={() => <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+            renderSettings={() => <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
           />
         )}
       </View>
@@ -649,7 +651,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   );
 }
 
-function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: any) {
+function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setPrefs }: any) {
   const [modal, setModal] = useState<Draft | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [totalFeeds, setTotalFeeds] = useState(0);
@@ -756,10 +758,13 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
     <View style={{ flex: 1 }}>
       <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 90 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
-        <View style={{ marginRight: 52 }}>
-          <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
-          <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text>
-          <Text style={{ color: t.sub, marginBottom: 12, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+        <View style={{ marginRight: 52, flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
+            <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text>
+            <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+          </View>
         </View>
 
         {marks.map((m) => (
@@ -925,24 +930,6 @@ function Schedule({ t, familyId, babyId }: any) {
   );
 }
 
-function Tips({ t }: { t: T }) {
-  const [tips, setTips] = useState<any[]>([]);
-  useEffect(() => { supabase.from('tips').select('*').order('topic').then(({ data }) => setTips(data ?? [])); }, []);
-  return (
-    <FlatList contentContainerStyle={{ padding: 16 }} data={tips} keyExtractor={(i) => i.id}
-      ListHeaderComponent={<Text style={[s.h1, { color: t.text }]}>Tips</Text>}
-      ListEmptyComponent={<Empty t={t} emoji="💡" title="No tips yet" body="Pull the screen down or check your connection." />}
-      renderItem={({ item }) => (
-        <Card t={t} style={{ borderLeftWidth: 5, borderLeftColor: t.accent }}>
-          <Text style={[s.h2, { color: t.text, marginTop: 0 }]}>{item.title}</Text>
-          <Text style={{ color: t.text, marginVertical: 6, lineHeight: 21 }}>{item.summary}</Text>
-          <Pressable onPress={() => Linking.openURL(item.source_url)}><Text style={{ color: t.accent, fontFamily: F.bold }}>Source: {item.source_name} ›</Text></Pressable>
-        </Card>
-      )}
-      ListFooterComponent={<Text style={{ color: t.sub, fontSize: 12, margin: 12 }}>General information only, not medical advice. Call your pediatrician with any concern.</Text>} />
-  );
-}
-
 function Community({ t }: { t: T }) {
   const [posts, setPosts] = useState<any[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -995,40 +982,7 @@ function Community({ t }: { t: T }) {
   );
 }
 
-const ASKS = ['How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
-function Ask({ t, entries, baby }: any) {
-  const [q, setQ] = useState('');
-  const [a, setA] = useState('');
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    if (!q.trim()) return;
-    setBusy(true); setA('');
-    const since = Date.now() - 86400000;
-    const l = entries.filter((e: Draft) => +new Date(e.at) >= since);
-    const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind));
-    const sleepMin = Math.round(l.filter((e: Draft) => e.kind === 'sleep').reduce((x: number, e: Draft) => x + mins(e.at, e.end), 0));
-    const age = baby?.birth_date ? `${Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date)) / 86400000))} days old. ` : '';
-    const summary = `${age}Last 24h: ${l.filter((e: Draft) => FEEDS.includes(e.kind)).length} feedings, ${l.filter((e: Draft) => e.kind === 'pee').length} wet diapers, ${l.filter((e: Draft) => e.kind === 'poop').length} dirty diapers, about ${sleepMin} minutes of sleep logged.${lastFeed ? ` Last feeding ${mins(lastFeed.at, null)} minutes ago.` : ''}`;
-    let userKey: string | null = null, userProvider: string | null = null;
-    try { userKey = await SecureStore.getItemAsync('ai_key'); userProvider = await SecureStore.getItemAsync('ai_provider'); } catch {}
-    const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
-    let msg = data?.answer ?? data?.error ?? 'No answer.';
-    if (error) { msg = 'The assistant is not available right now.'; try { const j = await (error as any).context.json(); if (j?.error) msg = j.error; } catch {} }
-    setBusy(false); setA(msg);
-  };
-  return (
-    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
-      <Text style={[s.h1, { color: t.text }]}>Ask</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{ASKS.map((x) => <Chip key={x} t={t} label={x} on={false} onPress={() => setQ(x)} />)}</View>
-      <Input t={t} style={{ height: 90 }} multiline placeholder="Ask about feeding, sleep, diapers..." value={q} onChangeText={setQ} />
-      <Btn t={t} label={busy ? 'Thinking...' : 'Ask'} onPress={send} />
-      {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text></Card> : <Empty t={t} emoji="💬" title="Ask anything" body="Tap a suggestion above or type your own question." />}
-      <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>AI can be wrong and is not a doctor. For fever in a baby under 3 months, trouble breathing, or any emergency, call your pediatrician or 911.</Text>
-    </ScrollView>
-  );
-}
-
-function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs }: any) {
+function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs }: any) {
   const [name, setName] = useState(baby.name);
   const [birth, setBirth] = useState<Date | null>(baby.birth_date ? new Date(baby.birth_date + 'T12:00:00') : null);
   const [code, setCode] = useState('');
@@ -1122,6 +1076,7 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs 
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Baby</Text>
+      <PhotoControls t={t} familyId={familyId} baby={baby} uri={photoUri} onChange={onChange} />
       <Input t={t} placeholder="Baby's name" value={name} onChangeText={setName} />
       <Card t={t}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
