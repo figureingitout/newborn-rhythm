@@ -18,6 +18,7 @@ import More from './screens/More';
 import Ask from './screens/Ask';
 import Schedule from './screens/Schedule';
 import FeedbackModal from './screens/FeedbackModal';
+import TipCard from './screens/TipCard';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -991,6 +992,7 @@ function Community({ t }: { t: T }) {
       ListEmptyComponent={<Empty t={t} emoji="💜" title="No posts yet" body="Be the first to share a tip or ask for support." />}
       ListHeaderComponent={<View>
         <Text style={[s.h1, { color: t.text }]}>Community</Text>
+        <TipCard t={t} />
         <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Posts show only a username (or Anonymous parent). Do not post your baby's full name, photos or location. Set your username in Settings.</Text>
         <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
         <Btn t={t} label="Post" onPress={post} />

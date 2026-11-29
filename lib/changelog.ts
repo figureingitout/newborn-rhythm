@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.8.7', notes: ['Todays tip now shows at the top of Community instead of Ask.'] },
   { v: '0.8.6', notes: ['Today: the six tiles now sit three per row, bigger, with no empty gap.', 'Press and hold Nurse L or Nurse R to start the timer right away.'] },
   { v: '0.8.5', notes: ['Edit sheet: the time now uses a scroll wheel that stays put, to stop the time jumping to 6 PM.'] },
   { v: '0.8.4', notes: ['Today: Pee and Poop are now one Diaper tile. Pick which one inside. The Past entry tile is gone: change the date or time in any tile to log an earlier entry.', 'Feedback: the screenshot button is hidden for now. It will come back later.'] },
