@@ -1,13 +1,17 @@
 {
   "name": "newborn-rhythm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "index.js",
   "scripts": { "start": "expo start", "ios": "expo run:ios" },
   "dependencies": {
+    "@expo/vector-icons": "*",
     "@react-native-async-storage/async-storage": "*",
+    "@react-native-community/datetimepicker": "*",
     "@supabase/supabase-js": "^2.45.0",
     "expo": "~54.0.0",
+    "expo-haptics": "*",
     "expo-notifications": "*",
+    "expo-secure-store": "*",
     "expo-status-bar": "*",
     "react": "19.1.0",
     "react-native": "0.81.4",
