@@ -4,12 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import Visits from './Visits';
 import Inventory from './Inventory';
 import Patterns from './Patterns';
+import Report from './Report';
 import { Card, F, s, tap } from '../lib/ui';
 
 const ROWS: [string, string, string, string][] = [
+  ['Report', '📊', 'Reports', 'Day, week and month at a glance'],
   ['Patterns', '🕰️', 'Feeding patterns', 'Timing learned from your own logs'],
   ['Visits', '🩺', 'Doctor visits', 'Weight, length, vaccines and notes'],
-  ['Inventory', '📦', 'Supplies', 'Diapers, formula and a shopping list'],
+  ['Inventory', '📦', 'Supplies', 'Diapers, formula, barcode scan and shopping list'],
   ['Settings', '⚙️', 'Settings', 'Photo, theme, units, reminders and family'],
 ];
 
@@ -22,6 +24,7 @@ export default function More({ t, familyId, baby, renderSettings, sync }: any) {
           <Ionicons name="chevron-back" size={22} color={t.accent} />
           <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16 }}>More</Text>
         </Pressable>
+        {sub === 'Report' && <Report t={t} familyId={familyId} />}
         {sub === 'Patterns' && <Patterns t={t} familyId={familyId} />}
         {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
         {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
@@ -30,7 +33,7 @@ export default function More({ t, familyId, baby, renderSettings, sync }: any) {
     );
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 140 }}>
       <Text style={[s.h1, { color: t.text }]}>More</Text>
       {ROWS.map(([k, e, title, body]) => (
         <Pressable key={k} onPress={() => { tap(); setSub(k); }}>
