@@ -16,8 +16,10 @@ import { normalize, hoursFor } from './lib/feedingIntervals';
 import ReminderControls from './screens/ReminderControls';
 import More from './screens/More';
 import Ask from './screens/Ask';
-import Schedule from './screens/Schedule';
+import Schedule from './screens/ScheduleTab';
 import FeedbackModal from './screens/FeedbackModal';
+import ReportsTab from './screens/ReportsTab';
+import AskEntry from './screens/AskEntry';
 import TipCard from './screens/TipCard';
 
 const VERSION: string = require('./app.json').expo.version;
@@ -229,7 +231,7 @@ const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
   { k: 'Community', on: 'people', off: 'people-outline' },
-  { k: 'Ask', on: 'chatbubble-ellipses', off: 'chatbubble-ellipses-outline' },
+  { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
   { k: 'More', on: 'ellipsis-horizontal-circle', off: 'ellipsis-horizontal-circle-outline' },
 ];
 
@@ -305,7 +307,7 @@ export default function App() {
         {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} />}
         {tab === 'Community' && <Community t={t} />}
-        {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
+        {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
         {tab === 'More' && (
           <More
             t={t} familyId={familyId} baby={baby} feed={feed} setFeed={setFeed}
@@ -869,6 +871,8 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             </View>
           </Pulse>
         ))}
+
+        <AskEntry t={t} entries={entries} baby={baby} />
 
         <Label t={t} hint="Information only">Right now</Label>
 

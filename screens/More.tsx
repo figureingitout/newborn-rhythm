@@ -8,10 +8,7 @@ import Report from './Report';
 import { Card, F, s, tap } from '../lib/ui';
 
 const ROWS: [string, string, string, string][] = [
-  ['Report', '📊', 'Reports', 'Day, week and month at a glance'],
   ['Patterns', '🕰️', 'Feeding patterns', 'Timing learned from your own logs'],
-  ['Visits', '🩺', 'Doctor visits', 'Weight, length, vaccines and notes'],
-  ['Inventory', '📦', 'Supplies', 'Diapers, formula, barcode scan and shopping list'],
   ['Settings', '⚙️', 'Settings', 'Photo, theme, units, reminders and family'],
 ];
 
