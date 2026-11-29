@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, Switch, Text, View } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { supabase } from '../lib/supabase';
+import { DateField, TimeField } from '../lib/pickers';
 import { Btn, Card, Chip, Empty, F, Input, KB, Sec, SwipeRow, s, tap } from '../lib/ui';
 
 const TYPES = ['Newborn', '1 month', '2 months', '4 months', '6 months', '9 months', '12 months', 'Sick visit', 'Other'];
@@ -85,7 +85,7 @@ export default function Visits({ t, familyId, babyId, sync }: any) {
           <Card t={t}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
-              <DateTimePicker value={date} mode="date" display="compact" maximumDate={new Date()} themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setDate(d)} />
+              <DateField t={t} value={date} onChange={setDate} max={new Date()} />
             </View>
           </Card>
           <Sec t={t}>Type of visit</Sec>
@@ -112,9 +112,12 @@ export default function Visits({ t, familyId, babyId, sync }: any) {
               <Switch value={nextOn} onValueChange={setNextOn} trackColor={{ true: t.accent, false: t.line }} />
             </View>
             {nextOn ? (
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
-                <Text style={{ color: t.sub }}>Adds a reminder to Schedule</Text>
-                <DateTimePicker value={next} mode="datetime" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setNext(d)} />
+              <View style={{ marginTop: 10 }}>
+                <Text style={{ color: t.sub, marginBottom: 6 }}>Adds a reminder to Schedule</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <DateField t={t} value={next} onChange={setNext} />
+                  <TimeField t={t} value={next} onChange={setNext} />
+                </View>
               </View>
             ) : null}
           </Card>
