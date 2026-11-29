@@ -1,0 +1,17 @@
+{
+  "name": "newborn-rhythm",
+  "version": "0.1.0",
+  "main": "index.js",
+  "scripts": { "start": "expo start", "ios": "expo run:ios" },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "*",
+    "@supabase/supabase-js": "^2.45.0",
+    "expo": "~54.0.0",
+    "expo-notifications": "*",
+    "expo-status-bar": "*",
+    "react": "19.1.0",
+    "react-native": "0.81.4",
+    "react-native-url-polyfill": "^2.0.0"
+  },
+  "devDependencies": { "@types/react": "~19.1.0", "typescript": "~5.9.2" }
+}
