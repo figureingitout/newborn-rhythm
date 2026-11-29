@@ -47,6 +47,13 @@ const detail = (e: Draft) => {
   if (META[e.kind].timed) { if (e.end) { const m = mins(e.at, e.end); if (m > 0) p.push(fmtDur(m)); } else if (isActive(e)) p.push('running'); }
   return p.join(' · ');
 };
+const fmtOz = (n: number) => `${Math.round(n * 10) / 10} oz`;
+const dayStart8 = () => {
+  const d = new Date();
+  d.setHours(8, 0, 0, 0);
+  if (+d > Date.now()) d.setDate(d.getDate() - 1);
+  return +d;
+};
 
 function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null): { table: string; row: any } {
   if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at } };
@@ -386,6 +393,9 @@ function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) 
   const nextAt = lastFeed ? +new Date(lastFeed.at) + feed.hours * 3600000 : 0;
   const nextDiff = Math.round((nextAt - Date.now()) / 60000);
   const overdue = nextDiff < 0;
+  const since8 = dayStart8();
+  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
 
   const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
     const r = toRow(kind, base, at, end, oz);
@@ -454,6 +464,11 @@ function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) 
         <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
         <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
         <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>🍼 Bottle since 8 AM</Text><Text style={{ color: t.text, fontWeight: '800', marginTop: 4, fontSize: 20 }}>{fmtOz(bottleOz)}</Text></Card>
+        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>🥛 Pumped since 8 AM</Text><Text style={{ color: t.text, fontWeight: '800', marginTop: 4, fontSize: 20 }}>{fmtOz(pumpOz)}</Text></Card>
       </View>
 
       <View style={s.grid}>
@@ -655,7 +670,10 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
     tap(); onChange(); Alert.alert('Saved');
   };
   const saveKey = async () => {
-    try { await SecureStore.setItemAsync('ai_key', key.trim()); await SecureStore.setItemAsync('ai_provider', provider); setHasKey(true); setKey(''); Alert.alert('Saved', 'Your key stays on this iPhone.'); } catch { Alert.alert('Could not save the key'); }
+    const k = key.trim();
+    if (k.length < 20) return Alert.alert('That key looks too short');
+    const p = k.startsWith('gsk_') ? 'groq' : 'gemini';
+    try { await SecureStore.setItemAsync('ai_key', k); await SecureStore.setItemAsync('ai_provider', p); setProvider(p); setHasKey(true); setKey(''); Alert.alert('Saved', `Detected ${p === 'groq' ? 'Groq' : 'Gemini'}. Your key stays on this iPhone.`); } catch { Alert.alert('Could not save the key'); }
   };
   const removeKey = async () => { try { await SecureStore.deleteItemAsync('ai_key'); } catch {} setHasKey(false); };
   const setHours = () => {
@@ -698,13 +716,13 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
         <Btn t={t} soft label="Share invite code" onPress={() => Share.share({ message: `Join our family on Newborn Rhythm. Invite code: ${code}` })} />
       </Card>
 
-      <Text style={[s.h2, { color: t.text }]}>Your own AI key (optional)</Text>
+      <Text style={[s.h2, { color: t.text }]}>Ask AI</Text>
       <Card t={t}>
-        <Text style={{ color: t.sub, marginBottom: 10 }}>Use a free key from Google AI Studio or Groq. It is saved only on this iPhone and sent with your questions, never stored on our server. {hasKey ? 'A key is saved.' : 'No key saved.'}</Text>
-        <View style={{ flexDirection: 'row' }}>{['gemini', 'groq'].map((p) => <Chip key={p} t={t} label={p === 'gemini' ? 'Gemini' : 'Groq'} on={provider === p} onPress={() => setProvider(p)} />)}</View>
-        <Input t={t} placeholder="Paste key" autoCapitalize="none" autoCorrect={false} secureTextEntry value={key} onChangeText={setKey} />
+        <Text style={{ color: t.text, marginBottom: 6, fontWeight: '600' }}>{hasKey ? `Using your own ${provider === 'groq' ? 'Groq' : 'Gemini'} key` : 'Using the built-in Gemini AI'}</Text>
+        <Text style={{ color: t.sub, marginBottom: 10 }}>Ask works without any setup. If you want to use your own AI instead, paste its key below. Gemini and Groq keys are recognized automatically. The key stays only on this iPhone.</Text>
+        <Input t={t} placeholder="Paste your own key (optional)" autoCapitalize="none" autoCorrect={false} secureTextEntry value={key} onChangeText={setKey} />
         <Btn t={t} label="Save key" onPress={saveKey} />
-        {hasKey && <View style={{ marginTop: 10 }}><Btn t={t} soft label="Remove key" onPress={removeKey} /></View>}
+        {hasKey && <View style={{ marginTop: 10 }}><Btn t={t} soft label="Remove my key" onPress={removeKey} /></View>}
         <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontWeight: '600' }}>Get a free Gemini key ›</Text></Pressable>
       </Card>
 
