@@ -1,0 +1,284 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Animated, AppState, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import * as Haptics from 'expo-haptics';
+import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle } from 'react-native-svg';
+import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
+import { supabase } from './lib/supabase';
+import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+import { DateField, TimeField } from './lib/pickers';
+import { CHANGELOG } from './lib/changelog';
+import { normalize, hoursFor } from './lib/feedingIntervals';
+import ReminderControls from './screens/ReminderControls';
+import More from './screens/More';
+import Ask from './screens/Ask';
+import Schedule from './screens/Schedule';
+import FeedbackModal from './screens/FeedbackModal';
+
+const VERSION: string = require('./app.json').expo.version;
+const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
+
+const PAL = { feed: '#F8C8D4', peach: '#FBD9C0', pee: '#BFE0F5', poop: '#E9D3BC', pump: '#D8C9F2', sleep: '#C5D0F7' };
+type Mode = 'girl' | 'boy' | 'neutral';
+type Unit = 'ml' | 'oz';
+const THEMES = {
+  girl: { accent: '#E27BA5', g1: '#FDE3EC', g2: '#EADFFB' },
+  boy: { accent: '#5B9BE8', g1: '#DDEEFD', g2: '#D9F3E6' },
+  neutral: { accent: '#8E86E8', g1: '#F1E6F7', g2: '#DFE6FB' },
+};
+type Prefs = { mode: Mode; unit: Unit };
+function usePrefs() {
+  const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
+  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) setP({ mode: 'girl', unit: 'ml', ...JSON.parse(v) }); }).catch(() => {}); }, []);
+  const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
+  return { prefs, setPrefs };
+}
+function useTheme(mode: Mode) {
+  const dark = useColorScheme() === 'dark';
+  const p = THEMES[mode] ?? THEMES.girl;
+  return { dark, mode, accent: p.accent, g1: dark ? '#2A2234' : p.g1, g2: dark ? '#1D2030' : p.g2, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' };
+}
+type T = ReturnType<typeof useTheme>;
+
+type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
+type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
+const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
+  nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
+  nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
+  bottle: { label: 'Bottle', emoji: '🍼', color: PAL.peach, timed: false, grp: 'bottle' },
+  sleep: { label: 'Sleep', emoji: '😴', color: PAL.sleep, timed: true, grp: 'sleep' },
+  pee: { label: 'Pee', emoji: '💧', color: PAL.pee, timed: false, grp: 'pee' },
+  poop: { label: 'Poop', emoji: '💩', color: PAL.poop, timed: false, grp: 'poop' },
+  pump: { label: 'Pump', emoji: '🥛', color: PAL.pump, timed: true, grp: 'pump' },
+};
+const TILES: Kind[] = ['nurseL', 'nurseR', 'bottle', 'sleep', 'pee', 'poop', 'pump'];
+const FEEDS: Kind[] = ['nurseL', 'nurseR', 'bottle'];
+
+const STOOL_COLORS: [string, string][] = [['yellow', 'Yellow'], ['green', 'Green'], ['brown', 'Brown'], ['black', 'Black'], ['red', 'Red'], ['white', 'White / gray']];
+const STOOL_CONSIST: [string, string][] = [['seedy', 'Soft / seedy'], ['pasty', 'Pasty'], ['runny', 'Runny / watery'], ['hard', 'Hard / pebbly']];
+const SIZES: [string, string][] = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
+const PEE_AMTS: [string, string][] = [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']];
+const FEED_TYPES: [string, string][] = [['formula', 'Formula'], ['breast_milk', 'Breast milk'], ['mixed', 'Mixed']];
+const LBL: Record<string, string> = { yellow: 'Yellow', green: 'Green', brown: 'Brown', black: 'Black', red: 'Red', white: 'White/gray', seedy: 'Soft/seedy', pasty: 'Pasty', runny: 'Runny', hard: 'Hard/pebbly', small: 'Small', medium: 'Medium', normal: 'Normal', large: 'Large', formula: 'Formula', breast_milk: 'Breast milk', mixed: 'Mixed' };
+const extra = (e: Draft) => {
+  const p: (string | null | undefined | false)[] = [];
+  if (e.kind === 'bottle') p.push(e.feedType && LBL[e.feedType]);
+  if (e.kind === 'poop') { p.push(e.stoolColor && LBL[e.stoolColor]); p.push(e.stoolConsist && LBL[e.stoolConsist]); p.push(e.stoolAmt && LBL[e.stoolAmt]); p.push(e.blood ? 'blood/mucus' : null); }
+  if (e.kind === 'pee') p.push(e.peeAmt && LBL[e.peeAmt]);
+  return p.filter(Boolean).join(' · ');
+};
+const COLOR_NOTES: Record<string, string> = {
+  red: 'Red stool is worth mentioning to your pediatrician.',
+  white: 'White or gray stool is worth a call to your pediatrician, especially if it happens more than once.',
+  black: 'Black, tarry stool is normal in the first days after birth. After that, mention it to your pediatrician.',
+};
+
+const ML = 29.5735;
+const toOz = (v: number, u: Unit) => (u === 'ml' ? v / ML : v);
+const fmtAmt = (oz: number, u: Unit) => (u === 'ml' ? `${Math.round(oz * ML)} ml` : `${Math.round(oz * 10) / 10} oz`);
+const numText = (oz: number, u: Unit) => (u === 'ml' ? String(Math.round(oz * ML)) : String(Math.round(oz * 10) / 10));
+const fmtOzTotal = (oz: number) => `${Math.round(oz * 10) / 10} oz`;
+const fmtMlSub = (oz: number) => `${Math.round(oz * ML)} ml`;
+
+const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
+const fmtDur = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
+const ago = (iso: string) => (mins(iso, null) < 1 ? 'just now' : `${fmtDur(mins(iso, null))} ago`);
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const tap = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
+const isActive = (e: Draft) => META[e.kind].timed && !e.end && Date.now() - +new Date(e.at) < (e.kind === 'sleep' ? 18 : 4) * 3600000;
+const detail = (e: Draft, u: Unit) => {
+  const p: string[] = [];
+  if (e.oz != null) p.push(fmtAmt(e.oz, u));
+  if (META[e.kind].timed) { if (e.end) { const m = mins(e.at, e.end); if (m > 0) p.push(fmtDur(m)); } else if (isActive(e)) p.push('running'); }
+  return p.join(' · ');
+};
+const dayStart8 = () => {
+  const d = new Date();
+  d.setHours(8, 0, 0, 0);
+  if (+d > Date.now()) d.setDate(d.getDate() - 1);
+  return +d;
+};
+const dayLabel = (d: Date) => {
+  const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1);
+  if (d.toDateString() === n.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long' });
+};
+const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'overnight');
+
+function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
+  const n = x.notes && x.notes.trim() ? x.notes.trim() : null;
+  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, feed_type: x.feedType ?? null } };
+  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, feed_type: 'breast_milk' } };
+  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
+  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
+  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
+  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
+}
+
+function useLogs(familyId: string | null) {
+  const [entries, setEntries] = useState<Draft[]>([]);
+  const load = useCallback(async () => {
+    if (!familyId) return;
+    const since = new Date(Date.now() - 3 * 86400000).toISOString();
+    const [f, d, p, z] = await Promise.all([
+      supabase.from('feedings').select('*').eq('family_id', familyId).gte('started_at', since),
+      supabase.from('diapers').select('*').eq('family_id', familyId).gte('logged_at', since),
+      supabase.from('pumpings').select('*').eq('family_id', familyId).gte('started_at', since),
+      supabase.from('sleeps').select('*').eq('family_id', familyId).gte('started_at', since),
+    ]);
+    const out: Draft[] = [];
+    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, feedType: x.feed_type ?? null }));
+    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
+    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
+    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
+    out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+    setEntries(out);
+  }, [familyId]);
+  useEffect(() => { load(); const i = setInterval(load, 20000); return () => clearInterval(i); }, [load]);
+  return { entries, load };
+}
+
+async function ensurePermission() {
+  let perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) perm = await Notifications.requestPermissionsAsync();
+  return perm.granted;
+}
+
+async function syncNotifications(familyId: string) {
+  try {
+    if (!(await ensurePermission())) return;
+    const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
+    const all = await Notifications.getAllScheduledNotificationsAsync();
+    for (const n of all) if (n.identifier.startsWith('sched-')) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    for (const i of data ?? []) {
+      const lead = i.remind_minutes_before ?? 10;
+      const d = new Date(+new Date(i.starts_at) - lead * 60000);
+      if (+d > Date.now()) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: `sched-${i.id}`,
+          content: { title: 'Newborn Rhythm', body: lead ? `${i.title} in ${lead} min` : i.title },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d },
+        });
+      }
+    }
+  } catch {}
+}
+
+type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooze: number; smart?: boolean; timeOfDayInitialized?: boolean; blocks?: Record<string, number> };
+const FEED_DEFAULT: FeedCfg = { on: true, hours: 3, lead: 15, alarm: true, snooze: 10 };
+function useFeedCfg() {
+  const [cfg, setCfg] = useState<FeedCfg>(normalize(FEED_DEFAULT));
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(normalize({ ...FEED_DEFAULT, ...JSON.parse(v) })); }).catch(() => {}); }, []);
+  const update = (c: FeedCfg) => { const next = normalize(c); setCfg(next); AsyncStorage.setItem('feed_cfg', JSON.stringify(next)).catch(() => {}); };
+  return { cfg, update };
+}
+
+const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
+const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
+const clearFeedNotes = async () => {
+  for (const id of ['next-feed', 'next-feed-prep', 'next-feed-snooze', ...REPEAT_IDS]) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} }
+};
+const dateTrigger = (d: Date): any => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: d });
+
+async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
+  try {
+    await clearFeedNotes();
+    if (!cfg.on || !lastStart) return;
+    const hours = hoursFor(cfg, new Date(lastStart));
+    const when = new Date(+new Date(lastStart) + hours * 3600000);
+    if (+when <= Date.now()) return;
+    if (!(await ensurePermission())) return;
+    if (cfg.lead > 0) {
+      const prep = new Date(+when - cfg.lead * 60000);
+      if (+prep > Date.now()) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: 'next-feed-prep',
+          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.` },
+          trigger: dateTrigger(prep),
+        });
+      }
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: 'next-feed',
+      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+      trigger: dateTrigger(when),
+    });
+    if (cfg.alarm) {
+      for (let i = 0; i < REPEAT_IDS.length; i++) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: REPEAT_IDS[i],
+          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
+        });
+      }
+    }
+  } catch {}
+}
+
+const TABS = [
+  { k: 'Today', on: 'home', off: 'home-outline' },
+  { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
+  { k: 'Community', on: 'people', off: 'people-outline' },
+  { k: 'Ask', on: 'chatbubble-ellipses', off: 'chatbubble-ellipses-outline' },
+  { k: 'More', on: 'ellipsis-horizontal-circle', off: 'ellipsis-horizontal-circle-outline' },
+];
+
+export default function App() {
+  const { prefs, setPrefs } = usePrefs();
+  const t = useTheme(prefs.mode);
+  const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
+  const [session, setSession] = useState<any>(null);
+  const [ready, setReady] = useState(false);
+  const [familyId, setFamilyId] = useState<string | null>(null);
+  const [baby, setBaby] = useState<any>(null);
+  const [tab, setTab] = useState('Today');
+  const [fbOpen, setFbOpen] = useState(false);
+  const { cfg: feed, update: setFeed } = useFeedCfg();
+  const { entries, load } = useLogs(familyId && baby ? familyId : null);
+  const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
+  const photoUri = usePhoto(baby?.photo_path);
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
+  const nameRef = useRef('Baby');
+  nameRef.current = baby?.name ?? 'Baby';
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    Notifications.setNotificationCategoryAsync('feed', [
+      { identifier: 'snooze', buttonTitle: 'Snooze', options: { opensAppToForeground: false } },
+      { identifier: 'open', buttonTitle: 'Open app', options: { opensAppToForeground: true } },
+    ]).catch(() => {});
+    const sub = Notifications.addNotificationResponseReceivedListener(async (r) => {
+      if (r.actionIdentifier !== 'snooze') return;
+      try {
+        await clearRepeats();
+        const m = feedRef.current.snooze || 10;
+        await Notifications.cancelScheduledNotificationAsync('next-feed-snooze');
+        await Notifications.scheduleNotificationAsync({
+          identifier: 'next-feed-snooze',
+          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          trigger: dateTrigger(new Date(Date.now() + m * 60000)),
+        });
+      } catch {}
+    });
+    const app = AppState.addEventListener('change', (st) => { if (st === 'active') clearRepeats(); });
+    return () => { sub.remove(); app.remove(); };
+  }, []);
+
+  const loadFamily = useCallback(async () => {
+    if (!session) { setFamilyId(null); setBaby(null); return; }
+    const { data: m } = await supabase.from('family_members').select('family_id').limit(1);
