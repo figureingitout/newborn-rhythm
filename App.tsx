@@ -649,7 +649,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
           </View>
           <View style={[rowStyle, { marginTop: 10 }]}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
-            <TimeField t={t} value={at} onChange={setAt} />
+            <TimeField t={t} value={at} onChange={setAt} spinner />
           </View>
         </Card>
 

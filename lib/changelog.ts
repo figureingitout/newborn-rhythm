@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.8.5', notes: ['Edit sheet: the time now uses a scroll wheel that stays put, to stop the time jumping to 6 PM.'] },
   { v: '0.8.4', notes: ['Today: Pee and Poop are now one Diaper tile. Pick which one inside. The Past entry tile is gone: change the date or time in any tile to log an earlier entry.', 'Feedback: the screenshot button is hidden for now. It will come back later.'] },
   { v: '0.8.3', notes: ['Schedule: the Time field now starts at your phone\'s current time and keeps following the clock until you choose a time yourself.'] },
   { v: '0.8.2', notes: ['Feedback can now include a screenshot. The feedback bubble sits a little higher so it no longer crowds the tab bar.'] },

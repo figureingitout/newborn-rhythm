@@ -20,13 +20,14 @@ export function DateField({ t, value, onChange, max }: any) {
   );
 }
 
-export function TimeField({ t, value, onChange }: any) {
+export function TimeField({ t, value, onChange, spinner }: any) {
   const v: Date = ok(value) ? value : new Date();
   return (
     <DateTimePicker
       value={v}
       mode="time"
-      display="compact"
+      display={spinner ? "spinner" : "compact"}
+      style={spinner ? { width: 190, height: 120 } : undefined}
       themeVariant={t.dark ? 'dark' : 'light'}
       onChange={(_e: any, d?: Date) => {
         if (!d || isNaN(+d)) return;
