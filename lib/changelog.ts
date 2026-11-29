@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.1', notes: ['Ask now sees your last 7 days of logs, so it can answer questions like when the last poop was, how much the baby ate today, or give a weekly summary.'] },
   { v: '0.9.0', notes: ['Ask can now log a bottle, pee or poop when you type it, for example: log a 90 ml bottle 20 minutes ago. You confirm before anything is saved.'] },
   { v: '0.8.9', notes: ['Feeding patterns: you can now type your own reminder hours for morning, afternoon, evening and overnight on the same screen.'] },
   { v: '0.8.8', notes: ['Reports is now its own tab, with Supplies inside it.', 'Doctor visits moved into the Schedule tab.', 'Ask moved to the Today screen.'] },

@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
 import { Btn, Card, Chip, Empty, F, Input, KB, s } from '../lib/ui';
 
-const ASKS = ['How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
+const ASKS = ['How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
 const FEEDS = ['nurseL', 'nurseR', 'bottle'];
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 
@@ -28,7 +28,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
     const lastFeed = entries.find((e: any) => FEEDS.includes(e.kind));
     const sleepMin = Math.round(l.filter((e: any) => e.kind === 'sleep').reduce((x: number, e: any) => x + mins(e.at, e.end), 0));
     const age = baby?.birth_date ? `${Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date)) / 86400000))} days old. ` : '';
-    const summary = `${age}Last 24h: ${l.filter((e: any) => FEEDS.includes(e.kind)).length} feedings, ${l.filter((e: any) => e.kind === 'pee').length} wet diapers, ${l.filter((e: any) => e.kind === 'poop').length} dirty diapers, about ${sleepMin} minutes of sleep logged.${lastFeed ? ` Last feeding ${mins(lastFeed.at, null)} minutes ago.` : ''}`;
+    const summary = await buildSummary(age);
     let userKey: string | null = null, userProvider: string | null = null;
     try { userKey = await SecureStore.getItemAsync('ai_key'); userProvider = await SecureStore.getItemAsync('ai_provider'); } catch {}
     const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, actions: true, nowLocal: new Date().toString(), logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
@@ -56,6 +56,44 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
     }
     setActs([]); setA('Logged. You can see it on the Today screen.');
     if (reload) reload();
+  };
+
+  const buildSummary = async (age: string) => {
+    try {
+      const ML2 = 29.5735;
+      const since = new Date(Date.now() - 7 * 86400000).toISOString();
+      const nowD = new Date();
+      const empty = { data: [] as any[] };
+      const [f, d, z] = familyId ? await Promise.all([
+        supabase.from('feedings').select('kind,started_at,amount_oz').eq('family_id', familyId).gte('started_at', since),
+        supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).gte('logged_at', since),
+        supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).gte('started_at', since),
+      ]) : [empty, empty, empty];
+      const feeds = ((f as any).data ?? []).map((x: any) => ({ at: +new Date(x.started_at), kind: x.kind, oz: x.amount_oz == null ? 0 : Number(x.amount_oz) }));
+      const dia = ((d as any).data ?? []).map((x: any) => ({ at: +new Date(x.logged_at), kind: x.kind }));
+      const slp = ((z as any).data ?? []).map((x: any) => ({ a: +new Date(x.started_at), b: x.ended_at ? +new Date(x.ended_at) : Math.min(Date.now(), +new Date(x.started_at) + 18 * 3600000) }));
+      const agoTxt = (ms: number) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
+      const lastOf = (arr: any[], fn: (x: any) => boolean) => arr.filter(fn).sort((p, q) => q.at - p.at)[0];
+      const lf = lastOf(feeds, () => true);
+      const lp = lastOf(dia, (x) => x.kind === 'pee');
+      const lk = lastOf(dia, (x) => x.kind === 'poop');
+      const s8 = new Date(); s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);
+      const since8Oz = feeds.filter((x: any) => x.kind === 'bottle' && x.at >= +s8).reduce((s: number, x: any) => s + x.oz, 0);
+      const days: string[] = [];
+      for (let i = 0; i < 7; i++) {
+        const day = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - i);
+        const a = +day, b = a + 86400000;
+        const inD = (t: number) => t >= a && t < b;
+        const fd = feeds.filter((x: any) => inD(x.at));
+        const oz = fd.filter((x: any) => x.kind === 'bottle').reduce((s: number, x: any) => s + x.oz, 0);
+        const sl = slp.reduce((s: number, x: any) => s + Math.max(0, Math.min(x.b, b) - Math.max(x.a, a)), 0);
+        days.push(`${day.toLocaleDateString([], { weekday: 'short' })}${i === 0 ? ' (today so far)' : ''}: ${fd.length} feeds, bottle ${Math.round(oz * ML2)}ml, ${dia.filter((x: any) => inD(x.at) && x.kind === 'pee').length} pee, ${dia.filter((x: any) => inD(x.at) && x.kind === 'poop').length} poop, sleep ${Math.round((sl / 3600000) * 10) / 10}h`);
+      }
+      const txt = `Use ONLY these numbers for questions about the baby's logs. If something is not here, say you do not have it. ${age}Now: ${nowD.toLocaleString()}. Last feed: ${lf ? agoTxt(lf.at) : 'none'}. Last pee: ${lp ? agoTxt(lp.at) : 'none'}. Last poop: ${lk ? agoTxt(lk.at) : 'none'}. Since 8 AM: bottle ${Math.round(since8Oz * ML2)}ml (${Math.round(since8Oz * 10) / 10}oz). Calendar days, newest first: ${days.join('; ')}.`;
+      return txt.slice(0, 1450);
+    } catch (_e) {
+      return `${age}Log summary unavailable.`;
+    }
   };
 
   return (
