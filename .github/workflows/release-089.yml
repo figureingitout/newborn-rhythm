@@ -1,0 +1,51 @@
+name: Release 0.8.9 manual feeding patterns
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-089.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-089
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.9 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          p = pathlib.Path('screens/Patterns.tsx'); s = p.read_text()
+          s = swap(s, "import {normalize,period,apply} from '../lib/feedingIntervals';", "import {normalize,period,apply} from '../lib/feedingIntervals';\nimport ReminderControls from './ReminderControls';")
+          s = swap(s, '<View style={{height:12}}/><Btn t={t} soft label="Refresh" onPress={load}/>', '<View style={{height:12}}/><Btn t={t} soft label="Refresh" onPress={load}/><View style={{height:16}}/>{setFeed&&<ReminderControls t={t} feed={feed} setFeed={setFeed}/>}')
+          p.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.8.8"', '"version": "0.8.9"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.9'" not in h, 'changelog'
+          note = "\n  { v: '0.8.9', notes: ['Feeding patterns: you can now type your own reminder hours for morning, afternoon, evening and overnight on the same screen.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add screens/Patterns.tsx app.json lib/changelog.ts
+          git commit -m 'v0.8.9: set feeding intervals by hand on Feeding patterns'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.8.9
