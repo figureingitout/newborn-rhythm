@@ -1,6 +1,12 @@
 name: Build unsigned iOS IPA (for SideStore)
+run-name: "${{ inputs.version != '' && format('v{0} build', inputs.version) || 'iOS build' }}"
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version label for the run title, for example 0.8.5
+        required: false
+        default: ''
   push:
     branches: [main]
     paths-ignore: ['.github/**']
