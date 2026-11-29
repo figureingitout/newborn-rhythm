@@ -17,6 +17,7 @@ import ReminderControls from './screens/ReminderControls';
 import More from './screens/More';
 import Ask from './screens/Ask';
 import Schedule from './screens/Schedule';
+import FeedbackModal from './screens/FeedbackModal';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -525,7 +526,7 @@ function Elapsed({ since, style }: any) {
 }
 
 const FB_KINDS: [string, string][] = [['idea', '💡 Idea'], ['problem', '🐞 Problem'], ['love', '❤️ Love it']];
-function FeedbackModal({ t, familyId, screen, onClose }: any) {
+function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   const [kind, setKind] = useState('idea');
   const [msg, setMsg] = useState('');
   const [past, setPast] = useState<any[]>([]);
@@ -1165,7 +1166,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
-  fab: { position: 'absolute', bottom: 96, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  fab: { position: 'absolute', bottom: 112, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   tabbar: { flexDirection: 'row', marginHorizontal: 14, marginBottom: Platform.OS === 'ios' ? 6 : 10, padding: 6, borderRadius: 30, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 22 },
 });
