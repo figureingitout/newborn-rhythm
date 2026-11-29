@@ -902,14 +902,14 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </Card>
         </View>
 
-        <Label t={t} hint="Tap a tile. Change the date or time to log an earlier entry.">Log</Label>
+        <Label t={t} hint="Tap a tile. Hold Nurse to start a timer.">Log</Label>
         <View style={s.grid}>
           {(['nurseL', 'nurseR', 'bottle', 'sleep', 'diaper', 'pump'] as string[]).map((tk) => {
             const isD = tk === 'diaper';
             const k = (isD ? 'pee' : tk) as Kind;
             const on = !isD && active.some((e) => e.kind === k);
             return (
-              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
                 <Text style={{ fontSize: 28 }}>{isD ? '🧷' : META[k].emoji}</Text>
                 <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
               </Press>
@@ -1166,7 +1166,7 @@ const s = StyleSheet.create({
   h2: { fontSize: 19, fontFamily: 'Nunito_700Bold', marginVertical: 10 },
   input: { padding: 14, borderRadius: 16, marginBottom: 10, fontSize: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '23%', aspectRatio: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  tile: { width: '31%', aspectRatio: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
