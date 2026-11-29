@@ -1,0 +1,143 @@
+name: Release 0.8.2 feedback screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-082.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-082
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.2 edits
+        run: |
+          mkdir -p screens
+          cat > screens/FeedbackModal.tsx <<'TSX'
+          import React, { useState } from 'react';
+          import { Alert, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+          import * as ImagePicker from 'expo-image-picker';
+          import { supabase } from '../lib/supabase';
+          import { Btn, Chip, F, Input, KB, tap } from '../lib/ui';
+
+          const KINDS: [string, string][] = [['idea', 'Idea'], ['problem', 'Problem'], ['love', 'Love it']];
+          const VERSION: string = require('../app.json').expo.version;
+
+          export default function FeedbackModal({ t, familyId, screen, onClose }: any) {
+            const [kind, setKind] = useState('idea');
+            const [msg, setMsg] = useState('');
+            const [shot, setShot] = useState<{ uri: string; base64: string } | null>(null);
+            const [busy, setBusy] = useState(false);
+
+            const pick = async () => {
+              try {
+                const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                if (!perm.granted) return Alert.alert('Photos', 'Allow photo access in iPhone Settings > Newborn Rhythm, then try again.');
+                const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.6, base64: true });
+                if (res.canceled || !res.assets?.[0]?.base64) return;
+                setShot({ uri: res.assets[0].uri, base64: res.assets[0].base64 as string });
+              } catch (e: any) {
+                Alert.alert('Could not open photos', e?.message ?? 'Try again.');
+              }
+            };
+
+            const send = async () => {
+              const text = msg.trim();
+              if (!text) return Alert.alert('Write a short note first');
+              setBusy(true);
+              let path: string | null = null;
+              try {
+                const { data: u } = await supabase.auth.getUser();
+                const uid = u.user?.id;
+                if (!uid) throw new Error('Please sign in again.');
+                let author = 'parent';
+                const { data: p } = await supabase.from('profiles').select('username,display_name').eq('user_id', uid).maybeSingle();
+                author = p?.username || p?.display_name || author;
+                if (shot) {
+                  const bin = (globalThis as any).atob(shot.base64);
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                  path = `${familyId}/feedback-${Date.now()}.jpg`;
+                  const up = await supabase.storage.from('baby-photos').upload(path, bytes, { contentType: 'image/jpeg' });
+                  if (up.error) throw up.error;
+                }
+                const { error } = await supabase.from('feedback').insert({ family_id: familyId, user_id: uid, author, kind, message: text, screen, app_version: VERSION, screenshot_path: path });
+                if (error) throw error;
+                tap();
+                Alert.alert('Thank you', 'Your feedback was saved.');
+                onClose();
+              } catch (e: any) {
+                if (path) await supabase.storage.from('baby-photos').remove([path]);
+                Alert.alert('Could not send feedback', e?.message ?? 'Try again.');
+              } finally {
+                setBusy(false);
+              }
+            };
+
+            return (
+              <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+                <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+                  <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, marginBottom: 12 }}>Feedback</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                    {KINDS.map(([k, l]) => <Chip key={k} t={t} label={l} on={kind === k} onPress={() => setKind(k)} />)}
+                  </View>
+                  <Input t={t} placeholder="What is on your mind?" value={msg} onChangeText={setMsg} multiline maxLength={2000} style={{ minHeight: 120, textAlignVertical: 'top' }} />
+                  {shot ? (
+                    <View style={{ marginVertical: 12 }}>
+                      <Image source={{ uri: shot.uri }} style={{ width: '100%', height: 240, borderRadius: 14 }} resizeMode="contain" />
+                      <Pressable onPress={() => setShot(null)} style={{ marginTop: 8 }}><Text style={{ color: t.accent, fontFamily: F.bold }}>Remove screenshot</Text></Pressable>
+                    </View>
+                  ) : (
+                    <View style={{ marginVertical: 12 }}><Btn t={t} soft label="Attach a screenshot" onPress={pick} /></View>
+                  )}
+                  <Text style={{ color: t.sub, fontSize: 12, marginBottom: 12 }}>Only your family can see feedback and screenshots. Please do not include passwords.</Text>
+                  <Btn t={t} label={busy ? 'Sending...' : 'Send feedback'} onPress={busy ? undefined : send} />
+                  <View style={{ height: 10 }} />
+                  <Btn t={t} soft label="Cancel" onPress={onClose} />
+                </ScrollView>
+              </Modal>
+            );
+          }
+          TSX
+          cat > edit.py <<'PY'
+          import re, pathlib
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          imp = "import Schedule from './screens/Schedule';"
+          assert s.count(imp) == 1, 'import anchor'
+          s = s.replace(imp, imp + "\nimport FeedbackModal from './screens/FeedbackModal';", 1)
+          n = s.count('function FeedbackModal(') + s.count('const FeedbackModal =')
+          assert n == 1, 'FeedbackModal definition count %d' % n
+          s = s.replace('function FeedbackModal(', 'function FeedbackModalOld(').replace('const FeedbackModal =', 'const FeedbackModalOld =')
+          pat = re.compile(r'(fab:\s*\{[^}]*?bottom:\s*)(\d+)')
+          assert len(pat.findall(s)) == 1, 'fab bottom'
+          s = pat.sub(lambda m: m.group(1) + str(int(m.group(2)) + 16), s, count=1)
+          a.write_text(s)
+          j = pathlib.Path('app.json'); t = j.read_text()
+          assert t.count('"version": "0.8.1"') == 1, 'version'
+          j.write_text(t.replace('"version": "0.8.1"', '"version": "0.8.2"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.2'" not in h, 'changelog'
+          note = "\n  { v: '0.8.2', notes: ['Feedback can now include a screenshot. The feedback bubble sits a little higher so it no longer crowds the tab bar.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts screens/FeedbackModal.tsx
+          git commit -m 'v0.8.2: feedback screenshots and higher feedback bubble'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main
