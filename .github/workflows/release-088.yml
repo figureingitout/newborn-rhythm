@@ -1,0 +1,129 @@
+name: Release 0.8.8 tab reorganization
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-088.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-088
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.8 edits
+        run: |
+          cat > screens/ScheduleTab.tsx <<'TSX'
+          import React, { useState } from 'react';
+          import { View } from 'react-native';
+          import Schedule from './Schedule';
+          import Visits from './Visits';
+          import { Chip } from '../lib/ui';
+
+          export default function ScheduleTab(p: any) {
+            const [v, setV] = useState('cal');
+            return (
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 12 }}>
+                  <Chip t={p.t} label="Calendar" on={v === 'cal'} onPress={() => setV('cal')} />
+                  <Chip t={p.t} label="Doctor visits" on={v === 'doc'} onPress={() => setV('doc')} />
+                </View>
+                {v === 'cal' ? <Schedule {...p} /> : <Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} />}
+              </View>
+            );
+          }
+          TSX
+          cat > screens/ReportsTab.tsx <<'TSX'
+          import React, { useState } from 'react';
+          import { View } from 'react-native';
+          import Report from './Report';
+          import Inventory from './Inventory';
+          import { Chip } from '../lib/ui';
+
+          export default function ReportsTab({ t, familyId }: any) {
+            const [v, setV] = useState('rep');
+            return (
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 12 }}>
+                  <Chip t={t} label="Reports" on={v === 'rep'} onPress={() => setV('rep')} />
+                  <Chip t={t} label="Supplies" on={v === 'sup'} onPress={() => setV('sup')} />
+                </View>
+                {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
+              </View>
+            );
+          }
+          TSX
+          cat > screens/AskEntry.tsx <<'TSX'
+          import React, { useState } from 'react';
+          import { Modal, Pressable, Text, View } from 'react-native';
+          import { Ionicons } from '@expo/vector-icons';
+          import Ask from './Ask';
+          import { Btn, Card, F, tap } from '../lib/ui';
+
+          export default function AskEntry({ t, entries, baby }: any) {
+            const [open, setOpen] = useState(false);
+            return (
+              <View>
+                <Pressable onPress={() => { tap(); setOpen(true); }}>
+                  <Card t={t} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons name="chatbubble-ellipses" size={26} color={t.accent} style={{ marginRight: 12 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Ask a question</Text>
+                      <Text style={{ color: t.sub, marginTop: 2 }}>Feeding, sleep, diapers and more</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={t.sub} />
+                  </Card>
+                </Pressable>
+                <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
+                  <View style={{ flex: 1, backgroundColor: t.bg }}>
+                    <Ask t={t} entries={entries} baby={baby} />
+                    <View style={{ padding: 16 }}><Btn t={t} soft label="Close" onPress={() => setOpen(false)} /></View>
+                  </View>
+                </Modal>
+              </View>
+            );
+          }
+          TSX
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); x = a.read_text()
+          x = swap(x, "import FeedbackModal from './screens/FeedbackModal';", "import FeedbackModal from './screens/FeedbackModal';\nimport ReportsTab from './screens/ReportsTab';\nimport AskEntry from './screens/AskEntry';")
+          x = swap(x, "import Schedule from './screens/Schedule';", "import Schedule from './screens/ScheduleTab';")
+          x = swap(x, "{ k: 'Ask', on: 'chatbubble-ellipses', off: 'chatbubble-ellipses-outline' },", "{ k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },")
+          x = swap(x, "{tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}", "{tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}")
+          x = swap(x, '<Label t={t} hint="Information only">Right now</Label>', '<AskEntry t={t} entries={entries} baby={baby} />\n\n        <Label t={t} hint="Information only">Right now</Label>')
+          a.write_text(x)
+          m = pathlib.Path('screens/More.tsx'); lines = m.read_text().split('\n')
+          keep = [l for l in lines if not (l.startswith("  ['Report',") or l.startswith("  ['Visits',") or l.startswith("  ['Inventory',"))]
+          assert len(lines) - len(keep) == 3, 'More rows'
+          m.write_text('\n'.join(keep))
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.8.7"', '"version": "0.8.8"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.8'" not in h, 'changelog'
+          note = "\n  { v: '0.8.8', notes: ['Reports is now its own tab, with Supplies inside it.', 'Doctor visits moved into the Schedule tab.', 'Ask moved to the Today screen.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts screens/More.tsx screens/ScheduleTab.tsx screens/ReportsTab.tsx screens/AskEntry.tsx
+          git commit -m 'v0.8.8: Reports tab, Doctor visits in Schedule, Ask on Today'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.8.8
