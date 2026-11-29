@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Linking, Modal, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, FlatList, Linking, Modal, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './lib/supabase';
+
+const VERSION: string = require('./app.json').expo.version;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
@@ -76,23 +79,52 @@ function useLogs(familyId: string | null) {
   return { entries, load };
 }
 
+async function ensurePermission() {
+  let perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) perm = await Notifications.requestPermissionsAsync();
+  return perm.granted;
+}
+
 async function syncNotifications(familyId: string) {
   try {
-    let perm = await Notifications.getPermissionsAsync();
-    if (!perm.granted) perm = await Notifications.requestPermissionsAsync();
-    if (!perm.granted) return;
-    const { data } = await supabase.from('schedule_items').select('title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    if (!(await ensurePermission())) return;
+    const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
+    const all = await Notifications.getAllScheduledNotificationsAsync();
+    for (const n of all) if (n.identifier !== 'next-feed') await Notifications.cancelScheduledNotificationAsync(n.identifier);
     for (const i of data ?? []) {
       const lead = i.remind_minutes_before ?? 10;
       const d = new Date(+new Date(i.starts_at) - lead * 60000);
       if (+d > Date.now()) {
         await Notifications.scheduleNotificationAsync({
+          identifier: `sched-${i.id}`,
           content: { title: 'Newborn Rhythm', body: lead ? `${i.title} in ${lead} min` : i.title },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d },
         });
       }
     }
+  } catch {}
+}
+
+type FeedCfg = { on: boolean; hours: number };
+function useFeedCfg() {
+  const [cfg, setCfg] = useState<FeedCfg>({ on: true, hours: 3 });
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(JSON.parse(v)); }).catch(() => {}); }, []);
+  const update = (c: FeedCfg) => { setCfg(c); AsyncStorage.setItem('feed_cfg', JSON.stringify(c)).catch(() => {}); };
+  return { cfg, update };
+}
+
+async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
+  try {
+    await Notifications.cancelScheduledNotificationAsync('next-feed');
+    if (!cfg.on || !lastStart) return;
+    const when = new Date(+new Date(lastStart) + cfg.hours * 3600000);
+    if (+when <= Date.now()) return;
+    if (!(await ensurePermission())) return;
+    await Notifications.scheduleNotificationAsync({
+      identifier: 'next-feed',
+      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${cfg.hours}h since the last one started).` },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
+    });
   } catch {}
 }
 
@@ -112,7 +144,10 @@ export default function App() {
   const [familyId, setFamilyId] = useState<string | null>(null);
   const [baby, setBaby] = useState<any>(null);
   const [tab, setTab] = useState('Today');
+  const [fbOpen, setFbOpen] = useState(false);
+  const { cfg: feed, update: setFeed } = useFeedCfg();
   const { entries, load } = useLogs(familyId && baby ? familyId : null);
+  const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
@@ -132,20 +167,22 @@ export default function App() {
   }, [session]);
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
+  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, baby?.name]);
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   if (!session) return <Auth t={t} />;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
+  const openFeedback = () => setFbOpen(true);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
-        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} />}
+        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} feed={feed} openFeedback={openFeedback} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} />}
         {tab === 'Tips' && <Tips t={t} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
-        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} />}
+        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} openFeedback={openFeedback} />}
       </View>
       <View style={[s.tabbar, { backgroundColor: t.card, borderTopColor: t.line }]}>
         {TABS.map((x) => {
@@ -158,6 +195,7 @@ export default function App() {
           );
         })}
       </View>
+      {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} onClose={() => setFbOpen(false)} />}
     </SafeAreaView>
   );
 }
@@ -174,6 +212,7 @@ const Chip = ({ t, label, on, onPress }: any) => (
 );
 const Card = ({ t, children, style }: any) => <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>;
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
+const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
 
 function Auth({ t }: { t: T }) {
   const [email, setEmail] = useState('');
@@ -190,14 +229,17 @@ function Auth({ t }: { t: T }) {
     }
   };
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 24, justifyContent: 'center' }}>
-      <Text style={{ fontSize: 56, textAlign: 'center' }}>🌙</Text>
-      <Text style={[s.h1, { color: t.text, textAlign: 'center' }]}>Newborn Rhythm</Text>
-      <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 24 }}>Gentle tracking for the first months</Text>
-      <Input t={t} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
-      <Input t={t} placeholder="Password" secureTextEntry value={pw} onChangeText={setPw} />
-      <Btn t={t} label={signup ? 'Create account' : 'Sign in'} onPress={go} />
-      <Pressable onPress={() => setSignup(!signup)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 16, fontWeight: '600' }}>{signup ? 'Have an account? Sign in' : 'New here? Create account'}</Text></Pressable>
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScrollView {...KB} contentContainerStyle={{ flexGrow: 1, padding: 24, justifyContent: 'center' }}>
+        <Text style={{ fontSize: 56, textAlign: 'center' }}>🌙</Text>
+        <Text style={[s.h1, { color: t.text, textAlign: 'center' }]}>Newborn Rhythm</Text>
+        <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 24 }}>Gentle tracking for the first months</Text>
+        <Input t={t} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
+        <Input t={t} placeholder="Password" secureTextEntry value={pw} onChangeText={setPw} />
+        <Btn t={t} label={signup ? 'Create account' : 'Sign in'} onPress={go} />
+        <Pressable onPress={() => setSignup(!signup)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 16, fontWeight: '600' }}>{signup ? 'Have an account? Sign in' : 'New here? Create account'}</Text></Pressable>
+        <Text style={{ color: t.sub, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Version {VERSION}</Text>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -219,7 +261,7 @@ function Setup({ t, familyId, onDone }: any) {
   };
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={{ padding: 24 }}>
+      <ScrollView {...KB} contentContainerStyle={{ padding: 24, paddingBottom: 160 }}>
         <Text style={[s.h1, { color: t.text }]}>Set up</Text>
         <Input t={t} placeholder="Your name" value={name} onChangeText={setName} />
         {familyId ? <Text style={{ color: t.sub, marginBottom: 10 }}>Your family exists. Add your baby to continue.</Text> : null}
@@ -239,6 +281,50 @@ function Elapsed({ since, style }: any) {
   const sec = Math.max(0, Math.floor((Date.now() - +new Date(since)) / 1000));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60;
   return <Text style={style}>{h > 0 ? `${h}:` : ''}{String(m).padStart(2, '0')}:{String(r).padStart(2, '0')}</Text>;
+}
+
+const FB_KINDS: [string, string][] = [['idea', '💡 Idea'], ['problem', '🐞 Problem'], ['love', '❤️ Love it']];
+function FeedbackModal({ t, familyId, screen, onClose }: any) {
+  const [kind, setKind] = useState('idea');
+  const [msg, setMsg] = useState('');
+  const [past, setPast] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('feedback').select('id,kind,message,author,status,created_at').eq('family_id', familyId).order('created_at', { ascending: false }).limit(15);
+    setPast(data ?? []);
+  }, [familyId]);
+  useEffect(() => { load(); }, [load]);
+  const send = async () => {
+    if (!msg.trim()) return Alert.alert('Write a few words first');
+    setBusy(true);
+    const { data: u } = await supabase.auth.getUser();
+    const { data: m } = await supabase.from('family_members').select('display_name').eq('family_id', familyId).eq('user_id', u.user?.id ?? '').limit(1);
+    const { error } = await supabase.from('feedback').insert({ family_id: familyId, kind, message: msg.trim(), author: m?.[0]?.display_name ?? null, screen, app_version: VERSION });
+    setBusy(false);
+    if (error) return Alert.alert('Error', error.message);
+    tap(); setMsg(''); load(); Alert.alert('Thank you', 'Feedback saved.');
+  };
+  return (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
+        <Text style={[s.h1, { color: t.text }]}>Feedback</Text>
+        <Text style={{ color: t.sub, marginBottom: 12 }}>Ideas, problems, things you love. Both of you can add. Tell your assistant to check the feedback and it will be worked on.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{FB_KINDS.map(([k, l]) => <Chip key={k} t={t} label={l} on={kind === k} onPress={() => setKind(k)} />)}</View>
+        <Input t={t} style={{ height: 120, textAlignVertical: 'top' }} multiline placeholder="What should change or stay the same?" value={msg} onChangeText={setMsg} />
+        <Btn t={t} label={busy ? 'Sending...' : 'Send feedback'} onPress={send} />
+        <View style={{ height: 10 }} />
+        <Btn t={t} soft label="Close" onPress={onClose} />
+        <Text style={[s.h2, { color: t.text }]}>Sent so far</Text>
+        {past.map((p) => (
+          <Card key={p.id} t={t}>
+            <Text style={{ color: t.text, lineHeight: 21 }}>{(FB_KINDS.find((k) => k[0] === p.kind) ?? FB_KINDS[0])[1]}  {p.message}</Text>
+            <Text style={{ color: t.sub, fontSize: 12, marginTop: 6 }}>{p.author ?? 'Someone'} · {ago(p.created_at)}{p.status !== 'new' ? ` · ${p.status}` : ''}</Text>
+          </Card>
+        ))}
+        {past.length === 0 && <Text style={{ color: t.sub }}>Nothing yet.</Text>}
+      </ScrollView>
+    </Modal>
+  );
 }
 
 function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draft | null; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
@@ -262,7 +348,7 @@ function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draf
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20 }}>
+      <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
         <Text style={[s.h1, { color: t.text }]}>{editing ? 'Edit entry' : 'Add entry'}</Text>
         {!editing && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -287,7 +373,7 @@ function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draf
   );
 }
 
-function Today({ t, familyId, baby, entries, reload }: any) {
+function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) {
   const [modal, setModal] = useState<Draft | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const base = { family_id: familyId, baby_id: baby.id };
@@ -297,6 +383,9 @@ function Today({ t, familyId, baby, entries, reload }: any) {
   const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind));
   const lastDiaper = entries.find((e: Draft) => e.kind === 'pee' || e.kind === 'poop');
   const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
+  const nextAt = lastFeed ? +new Date(lastFeed.at) + feed.hours * 3600000 : 0;
+  const nextDiff = Math.round((nextAt - Date.now()) / 60000);
+  const overdue = nextDiff < 0;
 
   const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
     const r = toRow(kind, base, at, end, oz);
@@ -334,7 +423,10 @@ function Today({ t, familyId, baby, entries, reload }: any) {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
       <Text style={{ color: t.sub, fontWeight: '600' }}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
-      <Text style={[s.h1, { color: t.text }]}>{baby.name}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={[s.h1, { color: t.text }]}>{baby.name}</Text>
+        <Pressable onPress={openFeedback} style={s.iconBtn}><Ionicons name="chatbox-ellipses-outline" size={22} color={t.accent} /></Pressable>
+      </View>
 
       {active.map((e, i) => (
         <View key={(e.id ?? '') + i} style={[s.card, { backgroundColor: META[e.kind].color, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
@@ -350,6 +442,13 @@ function Today({ t, familyId, baby, entries, reload }: any) {
           </View>
         </View>
       ))}
+
+      {feed.on && lastFeed ? (
+        <Card t={t} style={overdue ? { backgroundColor: PAL.peach } : undefined}>
+          <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next feed (every {feed.hours}h from the start)</Text>
+          <Text style={{ color: overdue ? t.ink : t.text, fontWeight: '700', marginTop: 4, fontSize: 16 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
+        </Card>
+      ) : null}
 
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
         <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
@@ -413,7 +512,7 @@ function Schedule({ t, familyId, babyId }: any) {
   };
   const del = async (id: string) => { await supabase.from('schedule_items').delete().eq('id', id); await load(); syncNotifications(familyId); };
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
       <Text style={[s.h1, { color: t.text }]}>Schedule</Text>
       <Card t={t}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{QUICK.map((q) => <Chip key={q} t={t} label={q} on={title === q} onPress={() => setTitle(q)} />)}</View>
@@ -480,7 +579,7 @@ function Community({ t }: { t: T }) {
   ]);
   const block = async (uid: string) => { await supabase.from('blocks').insert({ blocked_id: uid }); load(); };
   return (
-    <FlatList contentContainerStyle={{ padding: 16 }} data={posts} keyExtractor={(i) => i.id}
+    <FlatList {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }} data={posts} keyExtractor={(i) => i.id}
       ListHeaderComponent={<View>
         <Text style={[s.h1, { color: t.text }]}>Community</Text>
         <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Do not post your baby's full name, photos or location.</Text>
@@ -523,7 +622,7 @@ function Ask({ t, entries, baby }: any) {
     setBusy(false); setA(msg);
   };
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
       <Text style={[s.h1, { color: t.text }]}>Ask</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{ASKS.map((x) => <Chip key={x} t={t} label={x} on={false} onPress={() => setQ(x)} />)}</View>
       <Input t={t} style={{ height: 90 }} multiline placeholder="Ask about feeding, sleep, diapers..." value={q} onChangeText={setQ} />
@@ -534,7 +633,7 @@ function Ask({ t, entries, baby }: any) {
   );
 }
 
-function Settings({ t, familyId, baby, onChange }: any) {
+function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: any) {
   const [name, setName] = useState(baby.name);
   const [birth, setBirth] = useState<Date | null>(baby.birth_date ? new Date(baby.birth_date + 'T12:00:00') : null);
   const [code, setCode] = useState('');
@@ -542,6 +641,7 @@ function Settings({ t, familyId, baby, onChange }: any) {
   const [provider, setProvider] = useState('gemini');
   const [key, setKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
+  const [custom, setCustom] = useState('');
   useEffect(() => {
     supabase.from('families').select('invite_code').eq('id', familyId).then(({ data }) => setCode(data?.[0]?.invite_code ?? ''));
     supabase.from('family_members').select('display_name').eq('family_id', familyId).then(({ data }) => setMembers(data ?? []));
@@ -558,9 +658,28 @@ function Settings({ t, familyId, baby, onChange }: any) {
     try { await SecureStore.setItemAsync('ai_key', key.trim()); await SecureStore.setItemAsync('ai_provider', provider); setHasKey(true); setKey(''); Alert.alert('Saved', 'Your key stays on this iPhone.'); } catch { Alert.alert('Could not save the key'); }
   };
   const removeKey = async () => { try { await SecureStore.deleteItemAsync('ai_key'); } catch {} setHasKey(false); };
+  const setHours = () => {
+    const h = parseFloat(custom.replace(',', '.'));
+    if (!(h >= 0.5 && h <= 12)) return Alert.alert('Enter a number from 0.5 to 12');
+    setFeed({ ...feed, hours: h }); setCustom(''); tap();
+  };
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 260 }}>
       <Text style={[s.h1, { color: t.text }]}>Settings</Text>
+      <Btn t={t} label="💬 Send feedback" onPress={openFeedback} />
+
+      <Text style={[s.h2, { color: t.text }]}>Feeding reminder</Text>
+      <Card t={t}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ color: t.text, fontSize: 16 }}>Remind me to feed</Text>
+          <Switch value={feed.on} onValueChange={(v) => setFeed({ ...feed, on: v })} trackColor={{ true: t.accent, false: t.line }} />
+        </View>
+        <Text style={{ color: t.sub, marginVertical: 8 }}>Counts from the start of each feed. Every {feed.hours} hours right now.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{[2, 2.5, 3, 4].map((h) => <Chip key={h} t={t} label={`${h}h`} on={feed.hours === h} onPress={() => setFeed({ ...feed, hours: h })} />)}</View>
+        <Input t={t} placeholder="Or type your own hours (e.g. 2.75)" keyboardType="decimal-pad" value={custom} onChangeText={setCustom} />
+        <Btn t={t} soft label="Use these hours" onPress={setHours} />
+      </Card>
+
       <Text style={[s.h2, { color: t.text }]}>Baby</Text>
       <Input t={t} placeholder="Baby's name" value={name} onChangeText={setName} />
       <Card t={t}>
@@ -591,6 +710,7 @@ function Settings({ t, familyId, baby, onChange }: any) {
 
       <View style={{ height: 20 }} />
       <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
+      <Text style={{ color: t.sub, textAlign: 'center', marginTop: 16, fontSize: 12 }}>Newborn Rhythm version {VERSION}</Text>
     </ScrollView>
   );
 }
@@ -604,6 +724,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, marginBottom: 8 },
   card: { padding: 14, borderRadius: 18, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#8E86E822' },
   tabbar: { flexDirection: 'row', paddingBottom: Platform.OS === 'ios' ? 6 : 0, borderTopWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
 });
