@@ -15,7 +15,7 @@ const ROWS: [string, string, string, string][] = [
   ['Settings', '⚙️', 'Settings', 'Photo, theme, units, reminders and family'],
 ];
 
-export default function More({ t, familyId, baby, renderSettings, sync }: any) {
+export default function More({ t, familyId, baby, renderSettings, sync, feed, setFeed }: any) {
   const [sub, setSub] = useState<string | null>(null);
   if (sub) {
     return (
@@ -25,7 +25,7 @@ export default function More({ t, familyId, baby, renderSettings, sync }: any) {
           <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16 }}>More</Text>
         </Pressable>
         {sub === 'Report' && <Report t={t} familyId={familyId} />}
-        {sub === 'Patterns' && <Patterns t={t} familyId={familyId} />}
+        {sub === 'Patterns' && <Patterns t={t} familyId={familyId} feed={feed} setFeed={setFeed} />}
         {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
         {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
         {sub === 'Settings' && renderSettings()}
