@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Btn, Card, Chip, Empty, F, Input, KB, Sec, SwipeRow, s, tap } from '../lib/ui';
+import Scanner from './Scanner';
 
 const CATS: [string, string, string][] = [['diapers', 'Diapers', 'diaper'], ['formula', 'Formula', 'formula'], ['wipes', 'Wipes', 'none'], ['other', 'Other', 'none']];
 const num = (v: string) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? null : n; };
@@ -10,6 +11,7 @@ export default function Inventory({ t, familyId }: any) {
   const [items, setItems] = useState<any[]>([]);
   const [use, setUse] = useState<{ diapers: number[]; formula: { at: number; oz: number }[] }>({ diapers: [], formula: [] });
   const [open, setOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [cat, setCat] = useState('diapers');
@@ -48,6 +50,13 @@ export default function Inventory({ t, familyId }: any) {
   const isLow = (it: any) => it.low_at != null && calc(it).left <= Number(it.low_at);
 
   const openNew = () => { setEditId(null); setName(''); setCat('diapers'); setBrand(''); setSize(''); setQty(''); setLow(''); setPerUnit(''); setOpen(true); };
+  const fromScan = (p: any) => {
+    const n = String(p.name || '').toLowerCase();
+    const c = /formula|similac|enfamil|gerber good start/.test(n) ? 'formula' : /wipe/.test(n) ? 'wipes' : /diaper|pampers|huggies|luvs/.test(n) ? 'diapers' : 'other';
+    setEditId(null); setName(p.name || ''); setCat(c); setBrand(p.brand || ''); setSize(''); setQty(''); setLow(''); setPerUnit('');
+    setScanOpen(false);
+    setTimeout(() => setOpen(true), 500);
+  };
   const openEdit = (it: any) => {
     setEditId(it.id); setName(it.name); setCat(it.category); setBrand(it.brand ?? ''); setSize(it.size ?? '');
     setQty(String(r1(calc(it).left))); setLow(it.low_at != null ? String(it.low_at) : ''); setPerUnit(it.oz_per_unit != null ? String(it.oz_per_unit) : ''); setOpen(true);
@@ -68,7 +77,10 @@ export default function Inventory({ t, familyId }: any) {
     <View style={{ flex: 1 }}>
       <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
         <Text style={[s.h1, { color: t.text }]}>Supplies</Text>
-        <Btn t={t} label="+ Add an item" onPress={openNew} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}><Btn t={t} label="+ Add an item" onPress={openNew} /></View>
+          <View style={{ flex: 1 }}><Btn t={t} soft label="📷 Scan a barcode" onPress={() => { tap(); setScanOpen(true); }} /></View>
+        </View>
         <View style={{ height: 12 }} />
 
         {lowItems.length > 0 && (
@@ -100,9 +112,11 @@ export default function Inventory({ t, familyId }: any) {
             </SwipeRow>
           );
         })}
-        {items.length === 0 && <Empty t={t} emoji="📦" title="No supplies yet" body="Add diapers, formula and wipes. Diapers and formula count down as you log, and the app estimates when you will run out." />}
+        {items.length === 0 && <Empty t={t} emoji="📦" title="No supplies yet" body="Add diapers, formula and wipes, or scan a barcode. Diapers and formula count down as you log, and the app estimates when you will run out." />}
         <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>Tap an item to recount. Swipe left to delete. Diapers count down once per pee or poop logged. Mark bottles as Formula so formula can count down. Estimates are rough.</Text>
       </ScrollView>
+
+      <Scanner t={t} visible={scanOpen} onClose={() => setScanOpen(false)} onAdd={fromScan} />
 
       <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
         <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 220 }}>
