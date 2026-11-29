@@ -4,13 +4,13 @@ import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+import { DateField, TimeField } from './lib/pickers';
 import { CHANGELOG } from './lib/changelog';
 import More from './screens/More';
 import Ask from './screens/Ask';
@@ -312,11 +312,11 @@ export default function App() {
       <Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>
         <Ionicons name="chatbox-ellipses-outline" size={20} color={t.accent} />
       </Pressable>
-      <View style={[s.tabbar, { backgroundColor: t.card, borderTopColor: t.line }]}>
+      <View style={[s.tabbar, { backgroundColor: t.card }]}>
         {TABS.map((x) => {
           const on = tab === x.k;
           return (
-            <Pressable key={x.k} style={s.tab} onPress={() => { tap(); setTab(x.k); }}>
+            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: t.accent + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
               <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? t.accent : t.sub} />
               <Text style={{ color: on ? t.accent : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
@@ -612,16 +612,17 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   };
   const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
   const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
-  const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8, marginTop: 6 };
+  const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8 };
   const startsTimer = !editing && m.timed && !(parseInt(dur, 10) > 0);
+  const rowStyle = { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'center' as const };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
-          <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 26 }}>{m.emoji}</Text></View>
+        <View style={{ backgroundColor: m.color, borderRadius: 28, padding: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFFFFFAA', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}><Text style={{ fontSize: 32 }}>{m.emoji}</Text></View>
           <View style={{ flex: 1 }}>
-            <Text style={[s.h1, { color: t.text, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
-            <Text style={{ color: t.sub, fontFamily: F.semi }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
+            <Text style={[s.h1, { color: t.ink, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
+            <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
           </View>
         </View>
 
@@ -632,49 +633,59 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
         )}
 
         <Card t={t}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>When</Text>
-            <DateTimePicker value={at} mode="datetime" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setAt(d)} />
+          <View style={rowStyle}>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
+            <DateField t={t} value={at} onChange={setAt} max={new Date()} />
+          </View>
+          <View style={[rowStyle, { marginTop: 10 }]}>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
+            <TimeField t={t} value={at} onChange={setAt} />
           </View>
         </Card>
 
         {kind === 'bottle' && (
-          <View>
+          <Card t={t}>
             <Text style={sec}>What was in the bottle</Text>
             <Opts t={t} items={FEED_TYPES} value={feedType} onChange={setFeedType} />
-          </View>
+          </Card>
         )}
 
         {(kind === 'bottle' || kind === 'pump') && (
-          <View>
+          <Card t={t}>
             <Text style={sec}>How much</Text>
             <View style={{ flexDirection: 'row' }}>
               <Chip t={t} label="ml" on={unit === 'ml'} onPress={() => switchUnit('ml')} />
               <Chip t={t} label="oz" on={unit === 'oz'} onPress={() => switchUnit('oz')} />
             </View>
-            <Input t={t} style={{ fontSize: 34, textAlign: 'center', fontFamily: F.heavy, paddingVertical: 18 }} placeholder={unit === 'ml' ? '0 ml' : '0 oz'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
+            <Input t={t} style={{ fontSize: 34, textAlign: 'center', fontFamily: F.heavy, paddingVertical: 18, backgroundColor: t.line }} placeholder={unit === 'ml' ? '0 ml' : '0 oz'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {quick.map((q) => <Chip key={q} t={t} label={`${q} ${unit}`} on={amt === String(q)} onPress={() => setAmt(String(q))} />)}
             </View>
-          </View>
+          </Card>
         )}
 
         {kind === 'poop' && (
           <View>
-            <Text style={sec}>Color</Text>
-            <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />
+            <Card t={t}>
+              <Text style={sec}>Color</Text>
+              <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />
+            </Card>
             {warn ? (
               <Card t={t} style={{ backgroundColor: PAL.peach, flexDirection: 'row' }}>
                 <Text style={{ marginRight: 8 }}>⚠️</Text>
                 <Text style={{ color: t.ink, flex: 1, lineHeight: 20 }}>{warn} This is for your records and is not a diagnosis.</Text>
               </Card>
             ) : null}
-            <Text style={sec}>Consistency</Text>
-            <Opts t={t} items={STOOL_CONSIST} value={sCons} onChange={setSCons} />
-            <Text style={sec}>How much</Text>
-            <Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} />
             <Card t={t}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={sec}>Consistency</Text>
+              <Opts t={t} items={STOOL_CONSIST} value={sCons} onChange={setSCons} />
+            </Card>
+            <Card t={t}>
+              <Text style={sec}>How much</Text>
+              <Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} />
+            </Card>
+            <Card t={t}>
+              <View style={rowStyle}>
                 <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Blood or mucus seen</Text>
                 <Switch value={blood} onValueChange={setBlood} trackColor={{ true: t.accent, false: t.line }} />
               </View>
@@ -683,21 +694,23 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
         )}
 
         {kind === 'pee' && (
-          <View>
+          <Card t={t}>
             <Text style={sec}>How much</Text>
             <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
-          </View>
+          </Card>
         )}
 
         {m.timed && (
-          <View>
+          <Card t={t}>
             <Text style={sec}>How long</Text>
-            <Input t={t} placeholder={editing ? 'Minutes' : 'Minutes (leave empty to start a running timer)'} keyboardType="number-pad" value={dur} onChangeText={setDur} />
-          </View>
+            <Input t={t} style={{ backgroundColor: t.line, marginBottom: 0 }} placeholder={editing ? 'Minutes' : 'Minutes (leave empty to start a running timer)'} keyboardType="number-pad" value={dur} onChangeText={setDur} />
+          </Card>
         )}
 
-        <Text style={sec}>Note</Text>
-        <Input t={t} style={{ height: 90, textAlignVertical: 'top' }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
+        <Card t={t}>
+          <Text style={sec}>Note</Text>
+          <Input t={t} style={{ height: 90, textAlignVertical: 'top', backgroundColor: t.line, marginBottom: 0 }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
+        </Card>
         <Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} />
         <View style={{ height: 10 }} />
         <Btn t={t} label="Cancel" soft onPress={onClose} />
@@ -813,7 +826,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   return (
     <View style={{ flex: 1 }}>
       <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 130 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 150 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
           <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
           <View style={{ flex: 1 }}>
@@ -1098,7 +1111,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       <Card t={t}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: t.text, fontSize: 16 }}>Birth date</Text>
-          {birth ? <DateTimePicker value={birth} mode="date" display="compact" maximumDate={new Date()} themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setBirth(d)} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
+          {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
         </View>
       </Card>
       <Btn t={t} label="Save baby" onPress={saveBaby} />
@@ -1146,7 +1159,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
-  fab: { position: 'absolute', bottom: 74, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  tabbar: { flexDirection: 'row', paddingBottom: Platform.OS === 'ios' ? 6 : 0, borderTopWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+  fab: { position: 'absolute', bottom: 96, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  tabbar: { flexDirection: 'row', marginHorizontal: 14, marginBottom: Platform.OS === 'ios' ? 6 : 10, padding: 6, borderRadius: 30, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 22 },
 });
