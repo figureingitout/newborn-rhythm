@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore: ['.github/**']
     tags: ['v*']
 permissions:
   contents: write
