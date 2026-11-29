@@ -14,6 +14,7 @@ import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import { CHANGELOG } from './lib/changelog';
 import More from './screens/More';
 import Ask from './screens/Ask';
+import Schedule from './screens/Schedule';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -297,7 +298,7 @@ export default function App() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
         {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
-        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} />}
+        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
         {tab === 'More' && (
@@ -932,56 +933,6 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
       )}
       {party && <Confetti onDone={() => setParty(false)} />}
     </View>
-  );
-}
-
-const QUICK = ['Feed', 'Vitamin D', 'Medicine', 'Appointment', 'Bath'];
-function Schedule({ t, familyId, babyId }: any) {
-  const [items, setItems] = useState<any[]>([]);
-  const [title, setTitle] = useState('');
-  const [when, setWhen] = useState(new Date(Date.now() + 3600000));
-  const [lead, setLead] = useState(10);
-  const load = useCallback(async () => {
-    const { data } = await supabase.from('schedule_items').select('*').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(30);
-    setItems(data ?? []);
-  }, [familyId]);
-  useEffect(() => { load(); }, [load]);
-  const add = async () => {
-    if (!title.trim()) return Alert.alert('Add a title first');
-    const { error } = await supabase.from('schedule_items').insert({ family_id: familyId, baby_id: babyId, title: title.trim(), starts_at: when.toISOString(), remind_minutes_before: lead });
-    if (error) return Alert.alert('Error', error.message);
-    tap(); setTitle(''); await load(); syncNotifications(familyId);
-  };
-  const del = async (id: string) => { await supabase.from('schedule_items').delete().eq('id', id); await load(); syncNotifications(familyId); };
-  return (
-    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
-      <Text style={[s.h1, { color: t.text }]}>Schedule</Text>
-      <Card t={t}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{QUICK.map((q) => <Chip key={q} t={t} label={q} on={title === q} onPress={() => setTitle(q)} />)}</View>
-        <Input t={t} placeholder="What is it?" value={title} onChangeText={setTitle} />
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <Text style={{ color: t.text, fontSize: 16 }}>When</Text>
-          <DateTimePicker value={when} mode="datetime" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setWhen(d)} />
-        </View>
-        <Text style={{ color: t.sub, marginBottom: 6 }}>Remind me</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {[[0, 'On time'], [10, '10 min before'], [30, '30 min before']].map(([v, l]) => <Chip key={String(v)} t={t} label={l} on={lead === v} onPress={() => setLead(v as number)} />)}
-        </View>
-        <Btn t={t} label="Add to schedule" onPress={add} />
-      </Card>
-      <Text style={{ color: t.sub, marginBottom: 8 }}>Reminders are set on each phone when it opens the app. Swipe left to delete.</Text>
-      {items.map((i) => (
-        <SwipeRow key={i.id} onDelete={() => Alert.alert('Delete this reminder?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => del(i.id) }])}>
-          <View style={[s.row, { backgroundColor: t.card, marginBottom: 0 }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: t.text, fontFamily: F.bold }}>{i.title}</Text>
-              <Text style={{ color: t.sub, fontSize: 13 }}>{new Date(i.starts_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
-            </View>
-          </View>
-        </SwipeRow>
-      ))}
-      {items.length === 0 && <Empty t={t} emoji="📅" title="Nothing coming up" body="Add a feed, a vitamin or an appointment above." />}
-    </ScrollView>
   );
 }
 
