@@ -1,0 +1,66 @@
+name: Release 0.8.4 diaper tile
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-084.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-084
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.4 edits
+        run: |
+          cat > edit.py <<'PY'
+          import re, pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, 'pick?: boolean; feedType?: string | null;', 'pick?: boolean; diaper?: boolean; feedType?: string | null;')
+          s = swap(s, '{TILES.map((k) => {', "{(['nurseL', 'nurseR', 'bottle', 'sleep', 'diaper', 'pump'] as string[]).map((tk) => {\n            const isD = tk === 'diaper';\n            const k = (isD ? 'pee' : tk) as Kind;")
+          s = swap(s, 'const on = active.some((e) => e.kind === k);', 'const on = !isD && active.some((e) => e.kind === k);')
+          s = swap(s, '<Press key={k} onPress={() => press(k)} style={[s.tile, { backgroundColor: META[k].color,', "<Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color,")
+          s = swap(s, '<Text style={{ fontSize: 28 }}>{META[k].emoji}</Text>', "<Text style={{ fontSize: 28 }}>{isD ? '\U0001F9F7' : META[k].emoji}</Text>")
+          s = swap(s, "{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}", "{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}")
+          s = swap(s, 'hint="Tap a tile to add details"', 'hint="Tap a tile. Change the date or time to log an earlier entry."')
+          chips = "{draft.diaper && !editing && (\n          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>\n            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk} onPress={() => setKind(dk)} />)}\n          </View>\n        )}\n\n        {draft.pick && !editing && ("
+          s = swap(s, '{draft.pick && !editing && (', chips)
+          pat = re.compile(r"\n[ ]*<Press onPress=\{\(\) => \{ tap\(\); setModal\(\{ kind: 'bottle'[^\n]*\n[^\n]*\n[^\n]*Past entry[^\n]*\n[ ]*</Press>")
+          s, n = pat.subn('', s)
+          assert n == 1, 'past entry tile'
+          a.write_text(s)
+          f = pathlib.Path('screens/FeedbackModal.tsx'); t = f.read_text()
+          t = swap(t, "const VERSION: string = require('../app.json').expo.version;", "const VERSION: string = require('../app.json').expo.version;\nconst SHOW_SCREENSHOT = false; // set to true to bring back the screenshot button")
+          t = swap(t, '{shot ? (', '{!SHOW_SCREENSHOT ? null : shot ? (')
+          f.write_text(t)
+          j = pathlib.Path('app.json'); x = j.read_text()
+          j.write_text(swap(x, '"version": "0.8.3"', '"version": "0.8.4"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.4'" not in h, 'changelog'
+          note = "\n  { v: '0.8.4', notes: ['Today: Pee and Poop are now one Diaper tile. Pick which one inside. The Past entry tile is gone: change the date or time in any tile to log an earlier entry.', 'Feedback: the screenshot button is hidden for now. It will come back later.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -r -q tmp
+          git add App.tsx app.json lib/changelog.ts screens/FeedbackModal.tsx
+          git commit -m 'v0.8.4: Diaper tile, no Past entry tile, screenshot button hidden'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main
