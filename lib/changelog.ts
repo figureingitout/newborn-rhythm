@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.7.0', notes: ['Schedule is now a month calendar. Days with reminders show a dot, tap a day to see and add reminders for it. The date picker that got stuck at 1969 is gone.'] },
   { v: '0.6.2', notes: ['Feeding alarm: the feed-time reminder can repeat every 2 minutes until you open the app, and has a Snooze button.', 'Choose your snooze length (5, 10 or 15 minutes) in Settings.', 'Version history added at the bottom of Settings.'] },
   { v: '0.6.1', notes: ['Feedback bubble moved to the bottom right, within thumb reach.', 'Swipe to delete is smoother: the row follows your finger, and a long swipe or flick deletes it (Undo still appears).', 'Every tile now opens its options first, then you tap Save. Timers show Start timer.'] },
   { v: '0.6.0', notes: ['Feeding patterns (More): the usual time between feeds from your own logs, overall and by time of day. Timing only, no targets.'] },

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Dimensions, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -39,24 +39,36 @@ export function Empty({ t, emoji, title, body }: any) {
     </View>
   );
 }
+
+const SCREEN_W = Dimensions.get('window').width;
 export function SwipeRow({ children, onDelete }: any) {
   const x = useRef(new Animated.Value(0)).current;
-  const open = useRef(false);
-  const snap = (to: number) => { open.current = to !== 0; Animated.spring(x, { toValue: to, useNativeDriver: true, bounciness: 0 }).start(); };
+  const busy = useRef(false);
   const pan = useRef(PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-    onPanResponderMove: (_e, g) => { const b = open.current ? -88 : 0; x.setValue(Math.max(-88, Math.min(0, b + g.dx))); },
-    onPanResponderRelease: (_e, g) => { const b = open.current ? -88 : 0; snap(b + g.dx < -44 ? -88 : 0); },
-    onPanResponderTerminate: () => snap(open.current ? -88 : 0),
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_e, g) => { if (!busy.current) x.setValue(Math.min(0, g.dx)); },
+    onPanResponderRelease: (_e, g) => {
+      if (busy.current) return;
+      if (g.dx < -SCREEN_W * 0.35 || (g.vx < -0.9 && g.dx < -60)) {
+        busy.current = true;
+        Animated.timing(x, { toValue: -SCREEN_W, duration: 160, useNativeDriver: true }).start(() => {
+          onDelete();
+          x.setValue(0);
+          busy.current = false;
+        });
+      } else {
+        Animated.spring(x, { toValue: 0, useNativeDriver: true, speed: 24, bounciness: 4 }).start();
+      }
+    },
+    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start(),
   })).current;
+  const bgOpacity = x.interpolate({ inputRange: [-60, -10, 0], outputRange: [1, 0.6, 0], extrapolate: 'clamp' });
   return (
     <View style={{ marginBottom: 8 }}>
-      <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 96, borderRadius: 18, backgroundColor: '#E5484D' }}>
-        <Pressable onPress={() => { snap(0); onDelete(); }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="trash" size={22} color="#fff" />
-          <Text style={{ color: '#fff', fontFamily: F.bold, fontSize: 12, marginTop: 2 }}>Delete</Text>
-        </Pressable>
-      </View>
+      <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: 18, backgroundColor: '#E5484D', opacity: bgOpacity, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 22 }}>
+        <Ionicons name="trash" size={24} color="#fff" />
+      </Animated.View>
       <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
     </View>
   );
