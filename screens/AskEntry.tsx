@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Ask from './Ask';
 import { Btn, Card, F, tap } from '../lib/ui';
 
-export default function AskEntry({ t, entries, baby }: any) {
+export default function AskEntry({ t, entries, baby, familyId, reload }: any) {
   const [open, setOpen] = useState(false);
   return (
     <View>
@@ -20,7 +20,7 @@ export default function AskEntry({ t, entries, baby }: any) {
       </Pressable>
       <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, backgroundColor: t.bg }}>
-          <Ask t={t} entries={entries} baby={baby} />
+          <Ask t={t} entries={entries} baby={baby} familyId={familyId} reload={reload} />
           <View style={{ padding: 16 }}><Btn t={t} soft label="Close" onPress={() => setOpen(false)} /></View>
         </View>
       </Modal>

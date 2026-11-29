@@ -872,7 +872,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </Pulse>
         ))}
 
-        <AskEntry t={t} entries={entries} baby={baby} />
+        <AskEntry t={t} entries={entries} baby={baby} familyId={familyId} reload={reload} />
 
         <Label t={t} hint="Information only">Right now</Label>
 
