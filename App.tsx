@@ -1,23 +1,42 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, Linking, Modal, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Animated, FlatList, Linking, Modal, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle } from 'react-native-svg';
+import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
 
 const VERSION: string = require('./app.json').expo.version;
+const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
 const PAL = { feed: '#F8C8D4', peach: '#FBD9C0', pee: '#BFE0F5', poop: '#E9D3BC', pump: '#D8C9F2', sleep: '#C5D0F7' };
-function useTheme() {
+type Mode = 'girl' | 'boy' | 'neutral';
+type Unit = 'ml' | 'oz';
+const THEMES = {
+  girl: { accent: '#E27BA5', g1: '#FDE3EC', g2: '#EADFFB' },
+  boy: { accent: '#5B9BE8', g1: '#DDEEFD', g2: '#D9F3E6' },
+  neutral: { accent: '#8E86E8', g1: '#F1E6F7', g2: '#DFE6FB' },
+};
+type Prefs = { mode: Mode; goal: number; unit: Unit };
+function usePrefs() {
+  const [prefs, setP] = useState<Prefs>({ mode: 'girl', goal: 20, unit: 'ml' });
+  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) setP({ mode: 'girl', goal: 20, unit: 'ml', ...JSON.parse(v) }); }).catch(() => {}); }, []);
+  const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
+  return { prefs, setPrefs };
+}
+function useTheme(mode: Mode) {
   const dark = useColorScheme() === 'dark';
-  return { dark, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', accent: '#8E86E8', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' };
+  const p = THEMES[mode] ?? THEMES.girl;
+  return { dark, mode, accent: p.accent, g1: dark ? '#2A2234' : p.g1, g2: dark ? '#1D2030' : p.g2, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' };
 }
 type T = ReturnType<typeof useTheme>;
 
@@ -35,25 +54,36 @@ const META: Record<Kind, { label: string; emoji: string; color: string; timed: b
 const TILES: Kind[] = ['nurseL', 'nurseR', 'bottle', 'sleep', 'pee', 'poop', 'pump'];
 const FEEDS: Kind[] = ['nurseL', 'nurseR', 'bottle'];
 
+const ML = 29.5735;
+const toOz = (v: number, u: Unit) => (u === 'ml' ? v / ML : v);
+const fmtAmt = (oz: number, u: Unit) => (u === 'ml' ? `${Math.round(oz * ML)} ml` : `${Math.round(oz * 10) / 10} oz`);
+const numText = (oz: number, u: Unit) => (u === 'ml' ? String(Math.round(oz * ML)) : String(Math.round(oz * 10) / 10));
+
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 const fmtDur = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
 const ago = (iso: string) => (mins(iso, null) < 1 ? 'just now' : `${fmtDur(mins(iso, null))} ago`);
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const tap = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
 const isActive = (e: Draft) => META[e.kind].timed && !e.end && Date.now() - +new Date(e.at) < (e.kind === 'sleep' ? 18 : 4) * 3600000;
-const detail = (e: Draft) => {
+const detail = (e: Draft, u: Unit) => {
   const p: string[] = [];
-  if (e.oz != null) p.push(`${e.oz} oz`);
+  if (e.oz != null) p.push(fmtAmt(e.oz, u));
   if (META[e.kind].timed) { if (e.end) { const m = mins(e.at, e.end); if (m > 0) p.push(fmtDur(m)); } else if (isActive(e)) p.push('running'); }
   return p.join(' · ');
 };
-const fmtOz = (n: number) => `${Math.round(n * 10) / 10} oz`;
 const dayStart8 = () => {
   const d = new Date();
   d.setHours(8, 0, 0, 0);
   if (+d > Date.now()) d.setDate(d.getDate() - 1);
   return +d;
 };
+const dayLabel = (d: Date) => {
+  const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1);
+  if (d.toDateString() === n.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long' });
+};
+const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'overnight');
 
 function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null): { table: string; row: any } {
   if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at } };
@@ -145,7 +175,9 @@ const TABS = [
 ];
 
 export default function App() {
-  const t = useTheme();
+  const { prefs, setPrefs } = usePrefs();
+  const t = useTheme(prefs.mode);
+  const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
   const [session, setSession] = useState<any>(null);
   const [ready, setReady] = useState(false);
   const [familyId, setFamilyId] = useState<string | null>(null);
@@ -176,7 +208,7 @@ export default function App() {
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
   useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, baby?.name]);
 
-  if (!ready) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   if (!session) return <Auth t={t} />;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
   const openFeedback = () => setFbOpen(true);
@@ -184,12 +216,12 @@ export default function App() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
-        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} feed={feed} openFeedback={openFeedback} />}
+        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} openFeedback={openFeedback} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} />}
         {tab === 'Tips' && <Tips t={t} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
-        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} openFeedback={openFeedback} />}
+        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} openFeedback={openFeedback} />}
       </View>
       <View style={[s.tabbar, { backgroundColor: t.card, borderTopColor: t.line }]}>
         {TABS.map((x) => {
@@ -197,7 +229,7 @@ export default function App() {
           return (
             <Pressable key={x.k} style={s.tab} onPress={() => { tap(); setTab(x.k); }}>
               <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? t.accent : t.sub} />
-              <Text style={{ color: on ? t.accent : t.sub, fontSize: 10, marginTop: 2, fontWeight: on ? '700' : '500' }}>{x.k}</Text>
+              <Text style={{ color: on ? t.accent : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
           );
         })}
@@ -208,18 +240,78 @@ export default function App() {
 }
 
 const Btn = ({ t, label, onPress, soft, danger }: any) => (
-  <Pressable onPress={onPress} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 14, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
-    <Text style={{ color: danger ? '#5A1F1F' : soft ? t.text : '#fff', fontWeight: '600', fontSize: 16 }}>{label}</Text>
+  <Pressable onPress={onPress} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+    <Text style={{ color: danger ? '#5A1F1F' : soft ? t.text : '#fff', fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
   </Pressable>
 );
 const Chip = ({ t, label, on, onPress }: any) => (
   <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
-    <Text style={{ color: on ? '#fff' : t.text, fontWeight: '600' }}>{label}</Text>
+    <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.bold }}>{label}</Text>
   </Pressable>
 );
 const Card = ({ t, children, style }: any) => <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>;
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
 const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
+
+function Empty({ t, emoji, title, body }: any) {
+  return (
+    <View style={{ alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20 }}>
+      <Text style={{ fontSize: 44 }}>{emoji}</Text>
+      <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 17, marginTop: 8 }}>{title}</Text>
+      <Text style={{ color: t.sub, textAlign: 'center', marginTop: 4 }}>{body}</Text>
+    </View>
+  );
+}
+
+function Press({ onPress, style, children }: any) {
+  const v = useRef(new Animated.Value(1)).current;
+  const to = (n: number) => Animated.spring(v, { toValue: n, useNativeDriver: true, speed: 40, bounciness: 8 }).start();
+  return (
+    <Pressable onPress={onPress} onPressIn={() => to(0.92)} onPressOut={() => to(1)} style={style}>
+      <Animated.View style={{ transform: [{ scale: v }], width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
+function Pulse({ children, style }: any) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([Animated.timing(v, { toValue: 1, duration: 1100, useNativeDriver: true }), Animated.timing(v, { toValue: 0, duration: 1100, useNativeDriver: true })]));
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return <Animated.View style={[style, { transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) }], opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] }) }]}>{children}</Animated.View>;
+}
+
+function Ring({ size = 64, progress = 0, color, track, children }: any) {
+  const stroke = 7;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(1, progress));
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={track} strokeWidth={stroke} fill="none" />
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={`${c} ${c}`} strokeDashoffset={c * (1 - p)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      </Svg>
+      {children}
+    </View>
+  );
+}
+
+function Confetti({ onDone }: any) {
+  const items = useRef(Array.from({ length: 28 }, (_, i) => ({ x: Math.random() * 90, delay: Math.random() * 500, v: new Animated.Value(0), e: ['🎉', '✨', '💖', '⭐', '🎈'][i % 5] }))).current;
+  useEffect(() => {
+    Animated.parallel(items.map((it) => Animated.timing(it.v, { toValue: 1, duration: 2000, delay: it.delay, useNativeDriver: true }))).start(() => onDone && onDone());
+  }, []);
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {items.map((it, i) => (
+        <Animated.Text key={i} style={{ position: 'absolute', left: `${it.x}%`, top: 0, fontSize: 24, opacity: it.v.interpolate({ inputRange: [0, 0.1, 0.85, 1], outputRange: [0, 1, 1, 0] }), transform: [{ translateY: it.v.interpolate({ inputRange: [0, 1], outputRange: [-30, 650] }) }] }}>{it.e}</Animated.Text>
+      ))}
+    </View>
+  );
+}
 
 function Auth({ t }: { t: T }) {
   const [email, setEmail] = useState('');
@@ -236,18 +328,21 @@ function Auth({ t }: { t: T }) {
     }
   };
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView {...KB} contentContainerStyle={{ flexGrow: 1, padding: 24, justifyContent: 'center' }}>
-        <Text style={{ fontSize: 56, textAlign: 'center' }}>🌙</Text>
-        <Text style={[s.h1, { color: t.text, textAlign: 'center' }]}>Newborn Rhythm</Text>
-        <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 24 }}>Gentle tracking for the first months</Text>
-        <Input t={t} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
-        <Input t={t} placeholder="Password" secureTextEntry value={pw} onChangeText={setPw} />
-        <Btn t={t} label={signup ? 'Create account' : 'Sign in'} onPress={go} />
-        <Pressable onPress={() => setSignup(!signup)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 16, fontWeight: '600' }}>{signup ? 'Have an account? Sign in' : 'New here? Create account'}</Text></Pressable>
-        <Text style={{ color: t.sub, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Version {VERSION}</Text>
-      </ScrollView>
-    </SafeAreaView>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <LinearGradient colors={[t.g1, t.g2, t.bg]} style={StyleSheet.absoluteFill} />
+      <SafeAreaView style={{ flex: 1 }}>
+        <ScrollView {...KB} contentContainerStyle={{ flexGrow: 1, padding: 24, justifyContent: 'center' }}>
+          <Text style={{ fontSize: 60, textAlign: 'center' }}>🌙</Text>
+          <Text style={[s.h1, { color: t.text, textAlign: 'center' }]}>Newborn Rhythm</Text>
+          <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 24 }}>Gentle tracking for the first months</Text>
+          <Input t={t} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
+          <Input t={t} placeholder="Password" secureTextEntry value={pw} onChangeText={setPw} />
+          <Btn t={t} label={signup ? 'Create account' : 'Sign in'} onPress={go} />
+          <Pressable onPress={() => setSignup(!signup)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 16, fontFamily: F.bold }}>{signup ? 'Have an account? Sign in' : 'New here? Create account'}</Text></Pressable>
+          <Text style={{ color: t.sub, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Version {VERSION}</Text>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -328,30 +423,36 @@ function FeedbackModal({ t, familyId, screen, onClose }: any) {
             <Text style={{ color: t.sub, fontSize: 12, marginTop: 6 }}>{p.author ?? 'Someone'} · {ago(p.created_at)}{p.status !== 'new' ? ` · ${p.status}` : ''}</Text>
           </Card>
         ))}
-        {past.length === 0 && <Text style={{ color: t.sub }}>Nothing yet.</Text>}
+        {past.length === 0 && <Empty t={t} emoji="💌" title="Nothing yet" body="Your first idea will show up here." />}
       </ScrollView>
     </Modal>
   );
 }
 
-function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draft | null; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>('bottle');
   const [at, setAt] = useState(new Date());
   const [dur, setDur] = useState('');
-  const [oz, setOz] = useState('');
+  const [amt, setAmt] = useState('');
   useEffect(() => {
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at));
-    setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setOz(draft.oz != null ? String(draft.oz) : '');
+    setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
   }, [draft]);
   if (!draft) return null;
   const editing = !!draft.id;
   const m = META[kind];
+  const switchUnit = (u: Unit) => {
+    if (u === unit) return;
+    const v = parseFloat(amt.replace(',', '.'));
+    setAmt(isNaN(v) ? '' : numText(toOz(v, unit), u));
+    onUnit(u);
+  };
   const save = () => {
     const d = parseInt(dur, 10);
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
-    const amt = parseFloat(oz.replace(',', '.'));
-    onSave({ ...draft, kind, at: at.toISOString(), end, oz: kind === 'bottle' || kind === 'pump' ? (isNaN(amt) ? null : amt) : null });
+    const v = parseFloat(amt.replace(',', '.'));
+    onSave({ ...draft, kind, at: at.toISOString(), end, oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null });
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -369,7 +470,15 @@ function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draf
             <DateTimePicker value={at} mode="datetime" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setAt(d)} />
           </View>
         </Card>
-        {(kind === 'bottle' || kind === 'pump') && <Input t={t} placeholder="Ounces (e.g. 2.5)" keyboardType="decimal-pad" value={oz} onChangeText={setOz} />}
+        {(kind === 'bottle' || kind === 'pump') && (
+          <View>
+            <View style={{ flexDirection: 'row' }}>
+              <Chip t={t} label="ml" on={unit === 'ml'} onPress={() => switchUnit('ml')} />
+              <Chip t={t} label="oz" on={unit === 'oz'} onPress={() => switchUnit('oz')} />
+            </View>
+            <Input t={t} placeholder={unit === 'ml' ? 'Amount in ml (e.g. 60)' : 'Amount in oz (e.g. 2.5)'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
+          </View>
+        )}
         {m.timed && <Input t={t} placeholder="Minutes (leave empty if still running)" keyboardType="number-pad" value={dur} onChangeText={setDur} />}
         <Btn t={t} label="Save" onPress={save} />
         <View style={{ height: 10 }} />
@@ -380,9 +489,12 @@ function EntryModal({ t, draft, onClose, onSave, onDelete }: { t: T; draft: Draf
   );
 }
 
-function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) {
+function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, openFeedback }: any) {
   const [modal, setModal] = useState<Draft | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [totalFeeds, setTotalFeeds] = useState(0);
+  const [party, setParty] = useState(false);
+  const unit: Unit = prefs.unit;
   const base = { family_id: familyId, baby_id: baby.id };
   const active: Draft[] = entries.filter(isActive);
   const dayStart = Date.now() - 86400000;
@@ -393,9 +505,40 @@ function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) 
   const nextAt = lastFeed ? +new Date(lastFeed.at) + feed.hours * 3600000 : 0;
   const nextDiff = Math.round((nextAt - Date.now()) / 60000);
   const overdue = nextDiff < 0;
+  const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feed.hours * 3600000) : 0;
   const since8 = dayStart8();
   const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
   const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+
+  const hr = new Date().getHours();
+  const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const ageDays = baby.birth_date ? Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date + 'T12:00:00')) / 86400000)) : null;
+  const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
+
+  const marks: { key: string; emoji: string; text: string }[] = [];
+  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays === d) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old today!' : `${d} days old today!` }); });
+  const reached = [100, 250, 500, 1000, 2000].filter((m) => totalFeeds >= m).pop();
+  if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
+
+  useEffect(() => {
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count }) => setTotalFeeds(count ?? 0));
+  }, [familyId, entries.length]);
+  useEffect(() => {
+    if (!marks.length) return;
+    AsyncStorage.getItem('seen_ms').then((v) => {
+      const seen: string[] = v ? JSON.parse(v) : [];
+      const fresh = marks.filter((m) => !seen.includes(m.key));
+      if (fresh.length) { setParty(true); AsyncStorage.setItem('seen_ms', JSON.stringify([...seen, ...fresh.map((m) => m.key)])).catch(() => {}); }
+    }).catch(() => {});
+  }, [marks.map((m) => m.key).join(',')]);
+
+  const groups: { title: string; items: Draft[] }[] = [];
+  entries.slice(0, 30).forEach((e: Draft) => {
+    const d = new Date(e.at);
+    const title = `${dayLabel(d)} · ${partOfDay(d.getHours())}`;
+    const g = groups[groups.length - 1];
+    if (g && g.title === title) g.items.push(e); else groups.push({ title, items: [e] });
+  });
 
   const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
     const r = toRow(kind, base, at, end, oz);
@@ -431,80 +574,116 @@ function Today({ t, familyId, baby, entries, reload, feed, openFeedback }: any) 
   const onDelete = async (d: Draft) => { await supabase.from(d.table!).delete().eq('id', d.id!); setModal(null); reload(); };
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
-      <Text style={{ color: t.sub, fontWeight: '600' }}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={[s.h1, { color: t.text }]}>{baby.name}</Text>
-        <Pressable onPress={openFeedback} style={s.iconBtn}><Ionicons name="chatbox-ellipses-outline" size={22} color={t.accent} /></Pressable>
-      </View>
-
-      {active.map((e, i) => (
-        <View key={(e.id ?? '') + i} style={[s.card, { backgroundColor: META[e.kind].color, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
-          <View>
-            <Text style={{ color: t.ink, fontWeight: '700' }}>{META[e.kind].emoji} {META[e.kind].label}</Text>
-            <Elapsed since={e.at} style={{ color: t.ink, fontSize: 34, fontWeight: '800', fontVariant: ['tabular-nums'] }} />
-          </View>
-          <View style={{ gap: 8 }}>
-            {META[e.kind].grp === 'nurse' && (
-              <Pressable onPress={() => { tap(); start(e.kind === 'nurseL' ? 'nurseR' : 'nurseL'); }} style={s.pill}><Text style={{ color: t.ink, fontWeight: '700' }}>Switch side</Text></Pressable>
-            )}
-            <Pressable onPress={() => stop(e)} style={[s.pill, { backgroundColor: t.ink }]}><Text style={{ color: '#fff', fontWeight: '700' }}>{e.kind === 'sleep' ? 'Wake up' : 'Stop'}</Text></Pressable>
-          </View>
-        </View>
-      ))}
-
-      {feed.on && lastFeed ? (
-        <Card t={t} style={overdue ? { backgroundColor: PAL.peach } : undefined}>
-          <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next feed (every {feed.hours}h from the start)</Text>
-          <Text style={{ color: overdue ? t.ink : t.text, fontWeight: '700', marginTop: 4, fontSize: 16 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
-        </Card>
-      ) : null}
-
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
-        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
-        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontWeight: '700', marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
-      </View>
-
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>🍼 Bottle since 8 AM</Text><Text style={{ color: t.text, fontWeight: '800', marginTop: 4, fontSize: 20 }}>{fmtOz(bottleOz)}</Text></Card>
-        <Card t={t} style={{ flex: 1, marginBottom: 0 }}><Text style={{ color: t.sub, fontSize: 12 }}>🥛 Pumped since 8 AM</Text><Text style={{ color: t.text, fontWeight: '800', marginTop: 4, fontSize: 20 }}>{fmtOz(pumpOz)}</Text></Card>
-      </View>
-
-      <View style={s.grid}>
-        {TILES.map((k) => {
-          const on = active.some((e) => e.kind === k);
-          return (
-            <Pressable key={k} onPress={() => press(k)} style={({ pressed }) => [s.tile, { backgroundColor: META[k].color, opacity: pressed ? 0.7 : 1, borderWidth: on ? 2 : 0, borderColor: t.ink }]}>
-              <Text style={{ fontSize: 26 }}>{META[k].emoji}</Text>
-              <Text style={{ color: t.ink, fontWeight: '700', fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
-            </Pressable>
-          );
-        })}
-        <Pressable onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null }); }} style={[s.tile, { backgroundColor: t.line }]}>
-          <Ionicons name="add" size={28} color={t.text} />
-          <Text style={{ color: t.text, fontWeight: '700', fontSize: 12 }}>Past entry</Text>
-        </Pressable>
-      </View>
-
-      <Text style={{ color: t.sub, marginTop: 14 }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
-      <Text style={[s.h2, { color: t.text }]}>Recent</Text>
-      {entries.slice(0, 25).map((e: Draft, i: number) => (
-        <Pressable key={(e.id ?? '') + i} onPress={() => setModal(e)} style={[s.row, { backgroundColor: t.card }]}>
-          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: META[e.kind].color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 18 }}>{META[e.kind].emoji}</Text></View>
+    <View style={{ flex: 1 }}>
+      <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: t.text, fontWeight: '600' }}>{META[e.kind].label}</Text>
-            {detail(e) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e)}</Text> : null}
+            <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
+            <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text>
+            <Text style={{ color: t.sub, marginBottom: 12, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ color: t.text }}>{clock(e.at)}</Text>
-            <Text style={{ color: t.sub, fontSize: 12 }}>{ago(e.at)}</Text>
+          <Pressable onPress={openFeedback} style={s.iconBtn}><Ionicons name="chatbox-ellipses-outline" size={22} color={t.accent} /></Pressable>
+        </View>
+
+        {marks.map((m) => (
+          <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
+            <Text style={{ color: t.text, fontFamily: F.bold, flex: 1 }}>{m.text}</Text>
+          </Card>
+        ))}
+
+        {active.map((e, i) => (
+          <Pulse key={(e.id ?? '') + i} style={[s.card, { backgroundColor: META[e.kind].color, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+            <View>
+              <Text style={{ color: t.ink, fontFamily: F.bold }}>{META[e.kind].emoji} {META[e.kind].label}</Text>
+              <Elapsed since={e.at} style={{ color: t.ink, fontSize: 36, fontFamily: F.heavy, fontVariant: ['tabular-nums'] }} />
+            </View>
+            <View style={{ gap: 8 }}>
+              {META[e.kind].grp === 'nurse' && (
+                <Pressable onPress={() => { tap(); start(e.kind === 'nurseL' ? 'nurseR' : 'nurseL'); }} style={s.pill}><Text style={{ color: t.ink, fontFamily: F.bold }}>Switch side</Text></Pressable>
+              )}
+              <Pressable onPress={() => stop(e)} style={[s.pill, { backgroundColor: t.ink }]}><Text style={{ color: '#fff', fontFamily: F.bold }}>{e.kind === 'sleep' ? 'Wake up' : 'Stop'}</Text></Pressable>
+            </View>
+          </Pulse>
+        ))}
+
+        {feed.on && lastFeed ? (
+          <Card t={t} style={[{ flexDirection: 'row', alignItems: 'center' }, overdue ? { backgroundColor: PAL.peach } : { backgroundColor: PAL.feed + '66' }]}>
+            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={t.dark ? '#ffffff22' : '#ffffffaa'}>
+              <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
+            </Ring>
+            <View style={{ marginLeft: 14, flex: 1 }}>
+              <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next feed (every {feed.hours}h from the start)</Text>
+              <Text style={{ color: overdue ? t.ink : t.text, fontFamily: F.bold, marginTop: 2, fontSize: 17 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
+            </View>
+          </Card>
+        ) : null}
+
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.feed + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.pee + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.sleep + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: PAL.peach + '88' }}>
+            <Ring size={54} progress={prefs.goal > 0 ? bottleOz / prefs.goal : 0} color={t.accent} track={t.dark ? '#ffffff22' : '#ffffffaa'}><Text style={{ fontSize: 18 }}>🍼</Text></Ring>
+            <View style={{ marginLeft: 10, flex: 1 }}>
+              <Text style={{ color: t.sub, fontSize: 11 }}>Bottle since 8 AM</Text>
+              <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 18 }}>{fmtAmt(bottleOz, unit)}</Text>
+              <Text style={{ color: t.sub, fontSize: 11 }}>goal {fmtAmt(prefs.goal, unit)}</Text>
+            </View>
+          </Card>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.pump + '88', justifyContent: 'center' }}>
+            <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since 8 AM</Text>
+            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtAmt(pumpOz, unit)}</Text>
+          </Card>
+        </View>
+
+        <View style={s.grid}>
+          {TILES.map((k) => {
+            const on = active.some((e) => e.kind === k);
+            return (
+              <Press key={k} onPress={() => press(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 2 : 0, borderColor: t.ink }]}>
+                <Text style={{ fontSize: 26 }}>{META[k].emoji}</Text>
+                <Text style={{ color: t.ink, fontFamily: F.bold, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
+              </Press>
+            );
+          })}
+          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null }); }} style={[s.tile, { backgroundColor: t.line }]}>
+            <Ionicons name="add" size={28} color={t.text} />
+            <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 12 }}>Past entry</Text>
+          </Press>
+        </View>
+
+        <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
+        <Text style={[s.h2, { color: t.text }]}>Recent</Text>
+        {groups.map((g) => (
+          <View key={g.title} style={{ marginBottom: 6 }}>
+            <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
+            <View style={{ borderLeftWidth: 2, borderLeftColor: t.accent + '44', paddingLeft: 10, marginLeft: 6 }}>
+              {g.items.map((e: Draft, i: number) => (
+                <Pressable key={(e.id ?? '') + i} onPress={() => setModal(e)} style={[s.row, { backgroundColor: t.card }]}>
+                  <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: META[e.kind].color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 18 }}>{META[e.kind].emoji}</Text></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
+                    {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
+                    <Text style={{ color: t.sub, fontSize: 12 }}>{ago(e.at)}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
           </View>
-        </Pressable>
-      ))}
-      {entries.length === 0 && <Text style={{ color: t.sub }}>Nothing logged yet. Tap a tile above to start.</Text>}
-      <EntryModal t={t} draft={modal} onClose={() => setModal(null)} onSave={onSave} onDelete={onDelete} />
-    </ScrollView>
+        ))}
+        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+        <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={onDelete} />
+      </ScrollView>
+      {party && <Confetti onDone={() => setParty(false)} />}
+    </View>
   );
 }
 
@@ -546,13 +725,13 @@ function Schedule({ t, familyId, babyId }: any) {
       {items.map((i) => (
         <View key={i.id} style={[s.row, { backgroundColor: t.card }]}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: t.text, fontWeight: '600' }}>{i.title}</Text>
+            <Text style={{ color: t.text, fontFamily: F.bold }}>{i.title}</Text>
             <Text style={{ color: t.sub, fontSize: 13 }}>{new Date(i.starts_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
           </View>
           <Pressable onPress={() => Alert.alert('Delete this reminder?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => del(i.id) }])}><Ionicons name="trash-outline" size={20} color={t.sub} /></Pressable>
         </View>
       ))}
-      {items.length === 0 && <Text style={{ color: t.sub }}>Nothing coming up.</Text>}
+      {items.length === 0 && <Empty t={t} emoji="📅" title="Nothing coming up" body="Add a feed, a vitamin or an appointment above." />}
     </ScrollView>
   );
 }
@@ -563,11 +742,12 @@ function Tips({ t }: { t: T }) {
   return (
     <FlatList contentContainerStyle={{ padding: 16 }} data={tips} keyExtractor={(i) => i.id}
       ListHeaderComponent={<Text style={[s.h1, { color: t.text }]}>Tips</Text>}
+      ListEmptyComponent={<Empty t={t} emoji="💡" title="No tips yet" body="Pull the screen down or check your connection." />}
       renderItem={({ item }) => (
-        <Card t={t} style={{ borderLeftWidth: 5, borderLeftColor: PAL.pump }}>
+        <Card t={t} style={{ borderLeftWidth: 5, borderLeftColor: t.accent }}>
           <Text style={[s.h2, { color: t.text, marginTop: 0 }]}>{item.title}</Text>
           <Text style={{ color: t.text, marginVertical: 6, lineHeight: 21 }}>{item.summary}</Text>
-          <Pressable onPress={() => Linking.openURL(item.source_url)}><Text style={{ color: t.accent, fontWeight: '600' }}>Source: {item.source_name} ›</Text></Pressable>
+          <Pressable onPress={() => Linking.openURL(item.source_url)}><Text style={{ color: t.accent, fontFamily: F.bold }}>Source: {item.source_name} ›</Text></Pressable>
         </Card>
       )}
       ListFooterComponent={<Text style={{ color: t.sub, fontSize: 12, margin: 12 }}>General information only, not medical advice. Call your pediatrician with any concern.</Text>} />
@@ -595,6 +775,7 @@ function Community({ t }: { t: T }) {
   const block = async (uid: string) => { await supabase.from('blocks').insert({ blocked_id: uid }); load(); };
   return (
     <FlatList {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }} data={posts} keyExtractor={(i) => i.id}
+      ListEmptyComponent={<Empty t={t} emoji="💜" title="No posts yet" body="Be the first to share a tip or ask for support." />}
       ListHeaderComponent={<View>
         <Text style={[s.h1, { color: t.text }]}>Community</Text>
         <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Do not post your baby's full name, photos or location.</Text>
@@ -642,13 +823,13 @@ function Ask({ t, entries, baby }: any) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{ASKS.map((x) => <Chip key={x} t={t} label={x} on={false} onPress={() => setQ(x)} />)}</View>
       <Input t={t} style={{ height: 90 }} multiline placeholder="Ask about feeding, sleep, diapers..." value={q} onChangeText={setQ} />
       <Btn t={t} label={busy ? 'Thinking...' : 'Ask'} onPress={send} />
-      {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text></Card> : null}
+      {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text></Card> : <Empty t={t} emoji="💬" title="Ask anything" body="Tap a suggestion above or type your own question." />}
       <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>AI can be wrong and is not a doctor. For fever in a baby under 3 months, trouble breathing, or any emergency, call your pediatrician or 911.</Text>
     </ScrollView>
   );
 }
 
-function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: any) {
+function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs, openFeedback }: any) {
   const [name, setName] = useState(baby.name);
   const [birth, setBirth] = useState<Date | null>(baby.birth_date ? new Date(baby.birth_date + 'T12:00:00') : null);
   const [code, setCode] = useState('');
@@ -657,6 +838,8 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
   const [key, setKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
   const [custom, setCustom] = useState('');
+  const [goalText, setGoalText] = useState('');
+  const unit: Unit = prefs.unit;
   useEffect(() => {
     supabase.from('families').select('invite_code').eq('id', familyId).then(({ data }) => setCode(data?.[0]?.invite_code ?? ''));
     supabase.from('family_members').select('display_name').eq('family_id', familyId).then(({ data }) => setMembers(data ?? []));
@@ -681,10 +864,31 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
     if (!(h >= 0.5 && h <= 12)) return Alert.alert('Enter a number from 0.5 to 12');
     setFeed({ ...feed, hours: h }); setCustom(''); tap();
   };
+  const saveGoal = () => {
+    const v = parseFloat(goalText.replace(',', '.'));
+    const g = isNaN(v) ? 0 : toOz(v, unit);
+    if (!(g >= 1 && g <= 100)) return Alert.alert(unit === 'ml' ? 'Enter a number from 30 to 3000' : 'Enter a number from 1 to 100');
+    setPrefs({ ...prefs, goal: Math.round(g * 10000) / 10000 }); setGoalText(''); tap();
+  };
   return (
     <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 260 }}>
       <Text style={[s.h1, { color: t.text }]}>Settings</Text>
       <Btn t={t} label="💬 Send feedback" onPress={openFeedback} />
+
+      <Text style={[s.h2, { color: t.text }]}>Look and units</Text>
+      <Card t={t}>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Theme on this phone</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {([['girl', '🌸 Girl'], ['boy', '💙 Boy'], ['neutral', '✨ Neutral']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
+        </View>
+        <Text style={{ color: t.sub, marginVertical: 8 }}>Bottle and pump amounts</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {([['ml', 'Milliliters (ml)'], ['oz', 'Ounces (oz)']] as [Unit, string][]).map(([u, l]) => <Chip key={u} t={t} label={l} on={unit === u} onPress={() => { tap(); setPrefs({ ...prefs, unit: u }); }} />)}
+        </View>
+        <Text style={{ color: t.sub, marginVertical: 8 }}>Daily bottle goal: {fmtAmt(prefs.goal, unit)} (the ring on Today)</Text>
+        <Input t={t} placeholder={unit === 'ml' ? 'New goal in ml (e.g. 600)' : 'New goal in oz (e.g. 20)'} keyboardType="decimal-pad" value={goalText} onChangeText={setGoalText} />
+        <Btn t={t} soft label="Save goal" onPress={saveGoal} />
+      </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Feeding reminder</Text>
       <Card t={t}>
@@ -703,7 +907,7 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
       <Card t={t}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: t.text, fontSize: 16 }}>Birth date</Text>
-          {birth ? <DateTimePicker value={birth} mode="date" display="compact" maximumDate={new Date()} themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setBirth(d)} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontWeight: '600' }}>Set date</Text></Pressable>}
+          {birth ? <DateTimePicker value={birth} mode="date" display="compact" maximumDate={new Date()} themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setBirth(d)} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
         </View>
       </Card>
       <Btn t={t} label="Save baby" onPress={saveBaby} />
@@ -711,19 +915,19 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
       <Text style={[s.h2, { color: t.text }]}>Family</Text>
       <Card t={t}>
         <Text style={{ color: t.sub, fontSize: 12 }}>Invite code</Text>
-        <Text selectable style={{ color: t.text, fontSize: 26, fontWeight: '800', letterSpacing: 2, marginVertical: 6 }}>{code}</Text>
+        <Text selectable style={{ color: t.text, fontSize: 26, fontFamily: F.heavy, letterSpacing: 2, marginVertical: 6 }}>{code}</Text>
         <Text style={{ color: t.sub, marginBottom: 10 }}>Members: {members.map((m) => m.display_name).join(', ') || '—'}</Text>
         <Btn t={t} soft label="Share invite code" onPress={() => Share.share({ message: `Join our family on Newborn Rhythm. Invite code: ${code}` })} />
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Ask AI</Text>
       <Card t={t}>
-        <Text style={{ color: t.text, marginBottom: 6, fontWeight: '600' }}>{hasKey ? `Using your own ${provider === 'groq' ? 'Groq' : 'Gemini'} key` : 'Using the built-in Gemini AI'}</Text>
+        <Text style={{ color: t.text, marginBottom: 6, fontFamily: F.bold }}>{hasKey ? `Using your own ${provider === 'groq' ? 'Groq' : 'Gemini'} key` : 'Using the built-in Gemini AI'}</Text>
         <Text style={{ color: t.sub, marginBottom: 10 }}>Ask works without any setup. If you want to use your own AI instead, paste its key below. Gemini and Groq keys are recognized automatically. The key stays only on this iPhone.</Text>
         <Input t={t} placeholder="Paste your own key (optional)" autoCapitalize="none" autoCorrect={false} secureTextEntry value={key} onChangeText={setKey} />
         <Btn t={t} label="Save key" onPress={saveKey} />
         {hasKey && <View style={{ marginTop: 10 }}><Btn t={t} soft label="Remove my key" onPress={removeKey} /></View>}
-        <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontWeight: '600' }}>Get a free Gemini key ›</Text></Pressable>
+        <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontFamily: F.bold }}>Get a free Gemini key ›</Text></Pressable>
       </Card>
 
       <View style={{ height: 20 }} />
@@ -734,15 +938,15 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, openFeedback }: 
 }
 
 const s = StyleSheet.create({
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
-  h2: { fontSize: 18, fontWeight: '700', marginVertical: 10 },
-  input: { padding: 14, borderRadius: 14, marginBottom: 10, fontSize: 16 },
+  h1: { fontSize: 32, fontFamily: 'Nunito_800ExtraBold', marginBottom: 12 },
+  h2: { fontSize: 19, fontFamily: 'Nunito_700Bold', marginVertical: 10 },
+  input: { padding: 14, borderRadius: 16, marginBottom: 10, fontSize: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '23%', aspectRatio: 1, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 16, marginBottom: 8 },
-  card: { padding: 14, borderRadius: 18, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  tile: { width: '23%', aspectRatio: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
+  card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#8E86E822' },
+  iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff99' },
   tabbar: { flexDirection: 'row', paddingBottom: Platform.OS === 'ios' ? 6 : 0, borderTopWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
 });

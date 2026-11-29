@@ -12,9 +12,13 @@ for y in range(N):
     for x in range(N):
         t = (x * 0.35 + y * 0.65) / N
         c = mix(TOP, BOT, t)
+        glow = max(0.0, 1 - math.hypot(x - 512, y - 512) / 520) * 0.22
+        c = mix(c, (255, 255, 255), glow)
         moon = cov(x, y, 512, 512, 250) * (1 - cov(x, y, 610, 440, 215))
         star = cov(x, y, 700, 330, 26)
-        a = max(moon, star)
+        star2 = cov(x, y, 770, 430, 14)
+        star3 = cov(x, y, 650, 250, 10)
+        a = max(moon, star, star2, star3)
         c = mix(c, (255, 255, 255), a)
         row += bytes(c)
     rows.append(bytes(row))

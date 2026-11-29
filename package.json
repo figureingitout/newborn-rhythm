@@ -1,9 +1,10 @@
 {
   "name": "newborn-rhythm",
-  "version": "0.2.3",
+  "version": "0.4.0",
   "main": "index.js",
   "scripts": { "start": "expo start", "ios": "expo run:ios" },
   "dependencies": {
+    "@expo-google-fonts/nunito": "*",
     "@expo/vector-icons": "*",
     "@react-native-async-storage/async-storage": "*",
     "@react-native-community/datetimepicker": "*",
@@ -12,11 +13,14 @@
     "expo-clipboard": "*",
     "expo-font": "*",
     "expo-haptics": "*",
+    "expo-linear-gradient": "*",
     "expo-notifications": "*",
     "expo-secure-store": "*",
+    "expo-splash-screen": "*",
     "expo-status-bar": "*",
     "react": "19.1.0",
     "react-native": "0.81.4",
+    "react-native-svg": "*",
     "react-native-url-polyfill": "^2.0.0"
   },
   "devDependencies": { "@types/react": "~19.1.0", "typescript": "~5.9.2" }
