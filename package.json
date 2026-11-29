@@ -1,6 +1,6 @@
 {
   "name": "newborn-rhythm",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "main": "index.js",
   "scripts": { "start": "expo start", "ios": "expo run:ios" },
   "dependencies": {
@@ -9,6 +9,8 @@
     "@react-native-community/datetimepicker": "*",
     "@supabase/supabase-js": "^2.45.0",
     "expo": "~54.0.0",
+    "expo-clipboard": "*",
+    "expo-font": "*",
     "expo-haptics": "*",
     "expo-notifications": "*",
     "expo-secure-store": "*",
