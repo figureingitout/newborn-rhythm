@@ -1,0 +1,100 @@
+name: Release 0.9.0 Ask can log
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-090.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-090
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.0 edits
+        run: |
+          cat > /tmp/helpers.txt <<'EOF'
+            const ML = 29.5735;
+            const label = (x: any) => {
+              const when = x.minutes_ago > 0 ? `${x.minutes_ago} min ago` : 'now';
+              if (x.type === 'bottle') return `Bottle${x.amount_ml ? ` ${x.amount_ml} ml` : ''}${x.feed_type ? ` (${String(x.feed_type).replace('_', ' ')})` : ''}, ${when}`;
+              return `${x.type === 'pee' ? 'Pee' : 'Poop'} diaper, ${when}`;
+            };
+            const confirmActs = async () => {
+              if (!familyId || !baby) { Alert.alert('Cannot log', 'Open Ask from the Today screen.'); return; }
+              for (const x of acts) {
+                const at = new Date(Date.now() - (x.minutes_ago || 0) * 60000).toISOString();
+                const base = { family_id: familyId, baby_id: baby.id };
+                const notes = x.notes ? String(x.notes).slice(0, 200) : null;
+                const r = x.type === 'bottle'
+                  ? await supabase.from('feedings').insert({ ...base, kind: 'bottle', amount_oz: x.amount_ml ? Math.round((x.amount_ml / ML) * 10000) / 10000 : null, started_at: at, notes, feed_type: x.feed_type ?? null })
+                  : await supabase.from('diapers').insert({ ...base, kind: x.type, logged_at: at, notes });
+                if (r.error) { Alert.alert('Could not log', r.error.message); return; }
+              }
+              setActs([]); setA('Logged. You can see it on the Today screen.');
+              if (reload) reload();
+            };
+
+          EOF
+          cat > /tmp/ui.txt <<'EOF'
+                {acts.length ? (
+                  <Card t={t} style={{ marginTop: 12, borderLeftWidth: 6, borderLeftColor: t.accent }}>
+                    <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 8 }}>Log this?</Text>
+                    {acts.map((x, i) => <Text key={i} style={{ color: t.text, marginBottom: 4 }}>{'\u2022 '}{label(x)}</Text>)}
+                    <View style={{ height: 8 }} />
+                    <Btn t={t} label="Confirm and log" onPress={confirmActs} />
+                    <View style={{ height: 8 }} />
+                    <Btn t={t} soft label="Cancel" onPress={() => setActs([])} />
+                  </Card>
+                ) : null}
+
+          EOF
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          k = pathlib.Path('screens/Ask.tsx'); q = k.read_text()
+          q = swap(q, "import { Linking, Pressable, ScrollView, Text, View } from 'react-native';", "import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';")
+          q = swap(q, 'export default function Ask({ t, entries, baby }: any) {', 'export default function Ask({ t, entries, baby, familyId, reload }: any) {')
+          q = swap(q, 'const [all, setAll] = useState(false);', 'const [all, setAll] = useState(false);\n  const [acts, setActs] = useState<any[]>([]);')
+          q = swap(q, "setBusy(true); setA('');", "setBusy(true); setA(''); setActs([]);")
+          q = swap(q, 'body: { question: q, logSummary: summary,', 'body: { question: q, actions: true, nowLocal: new Date().toString(), logSummary: summary,')
+          q = swap(q, 'setBusy(false); setA(msg);', 'setBusy(false); setA(msg); setActs(Array.isArray(data?.actions) ? data.actions : []);')
+          q = swap(q, '  return (\n    <ScrollView {...KB}', pathlib.Path('/tmp/helpers.txt').read_text() + '  return (\n    <ScrollView {...KB}')
+          q = swap(q, "      <View style={{ marginTop: 16 }}>\n        <Btn t={t} soft label={all", pathlib.Path('/tmp/ui.txt').read_text() + "      <View style={{ marginTop: 16 }}>\n        <Btn t={t} soft label={all")
+          k.write_text(q)
+          e = pathlib.Path('screens/AskEntry.tsx'); z = e.read_text()
+          z = swap(z, 'export default function AskEntry({ t, entries, baby }: any) {', 'export default function AskEntry({ t, entries, baby, familyId, reload }: any) {')
+          z = swap(z, '<Ask t={t} entries={entries} baby={baby} />', '<Ask t={t} entries={entries} baby={baby} familyId={familyId} reload={reload} />')
+          e.write_text(z)
+          a = pathlib.Path('App.tsx'); x = a.read_text()
+          x = swap(x, '<AskEntry t={t} entries={entries} baby={baby} />', '<AskEntry t={t} entries={entries} baby={baby} familyId={familyId} reload={reload} />')
+          a.write_text(x)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.8.9"', '"version": "0.9.0"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.0'" not in h, 'changelog'
+          note = "\n  { v: '0.9.0', notes: ['Ask can now log a bottle, pee or poop when you type it, for example: log a 90 ml bottle 20 minutes ago. You confirm before anything is saved.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts screens/Ask.tsx screens/AskEntry.tsx
+          git commit -m 'v0.9.0: Ask can propose logging a bottle or diaper'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.0
