@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -17,7 +17,8 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
   const [sel, setSel] = useState(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
   const [items, setItems] = useState<any[]>([]);
   const [title, setTitle] = useState('');
-  const [time, setTime] = useState(new Date(Date.now() + 3600000));
+  const [time, setTime] = useState(new Date());
+  const touched = useRef(false);
   const [lead, setLead] = useState(10);
   const [cal, setCal] = useState<Record<string, string>>({});
   const [auto, setAuto] = useState(false);
@@ -32,6 +33,7 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
     setCal(await loadCalMap());
   }, [familyId, month.getTime()]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { const i = setInterval(() => { if (!touched.current) setTime(new Date()); }, 15000); return () => clearInterval(i); }, []);
   useEffect(() => { AsyncStorage.getItem('cal_auto').then((v) => setAuto(v === '1')).catch(() => {}); }, []);
 
   const dots = new Set(items.map((i) => new Date(i.starts_at).toDateString()));
@@ -58,7 +60,7 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
     const at = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate(), time.getHours(), time.getMinutes());
     const { data, error } = await supabase.from('schedule_items').insert({ family_id: familyId, baby_id: babyId, title: title.trim(), starts_at: at.toISOString(), remind_minutes_before: lead }).select().single();
     if (error) return Alert.alert('Error', error.message);
-    tap(); setTitle('');
+    tap(); setTitle(''); touched.current = false; setTime(new Date());
     if (auto && data) await addToCalendar(data);
     await load(); sync && sync();
   };
@@ -116,7 +118,7 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
         <Input t={t} placeholder="What is it?" value={title} onChangeText={setTitle} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <Text style={{ color: t.text, fontSize: 16 }}>Time</Text>
-          <DateTimePicker value={time} mode="time" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setTime(d)} />
+          <DateTimePicker value={time} mode="time" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => { if (d) { touched.current = true; setTime(d); } }} />
         </View>
         <Text style={{ color: t.sub, marginBottom: 6 }}>Remind me</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
