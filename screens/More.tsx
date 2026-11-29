@@ -3,9 +3,11 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Visits from './Visits';
 import Inventory from './Inventory';
+import Patterns from './Patterns';
 import { Card, F, s, tap } from '../lib/ui';
 
 const ROWS: [string, string, string, string][] = [
+  ['Patterns', '🕰️', 'Feeding patterns', 'Timing learned from your own logs'],
   ['Visits', '🩺', 'Doctor visits', 'Weight, length, vaccines and notes'],
   ['Inventory', '📦', 'Supplies', 'Diapers, formula and a shopping list'],
   ['Settings', '⚙️', 'Settings', 'Photo, theme, units, reminders and family'],
@@ -20,6 +22,7 @@ export default function More({ t, familyId, baby, renderSettings, sync }: any) {
           <Ionicons name="chevron-back" size={22} color={t.accent} />
           <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16 }}>More</Text>
         </Pressable>
+        {sub === 'Patterns' && <Patterns t={t} familyId={familyId} />}
         {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
         {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
         {sub === 'Settings' && renderSettings()}
