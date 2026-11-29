@@ -41,7 +41,7 @@ function useTheme(mode: Mode) {
 type T = ReturnType<typeof useTheme>;
 
 type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; id?: string; table?: string };
+type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string };
 const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
   nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
   nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
@@ -58,6 +58,8 @@ const ML = 29.5735;
 const toOz = (v: number, u: Unit) => (u === 'ml' ? v / ML : v);
 const fmtAmt = (oz: number, u: Unit) => (u === 'ml' ? `${Math.round(oz * ML)} ml` : `${Math.round(oz * 10) / 10} oz`);
 const numText = (oz: number, u: Unit) => (u === 'ml' ? String(Math.round(oz * ML)) : String(Math.round(oz * 10) / 10));
+const fmtOzTotal = (oz: number) => `${Math.round(oz * 10) / 10} oz`;
+const fmtMlSub = (oz: number) => `${Math.round(oz * ML)} ml`;
 
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 const fmtDur = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
@@ -85,12 +87,13 @@ const dayLabel = (d: Date) => {
 };
 const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'overnight');
 
-function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null): { table: string; row: any } {
-  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at } };
-  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end } };
-  if (kind === 'pee' || kind === 'poop') return { table: 'diapers', row: { ...base, kind, logged_at: at } };
-  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end } };
-  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end } };
+function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, notes: string | null): { table: string; row: any } {
+  const n = notes && notes.trim() ? notes.trim() : null;
+  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n } };
+  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n } };
+  if (kind === 'pee' || kind === 'poop') return { table: 'diapers', row: { ...base, kind, logged_at: at, notes: n } };
+  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
+  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
 }
 
 function useLogs(familyId: string | null) {
@@ -105,10 +108,10 @@ function useLogs(familyId: string | null) {
       supabase.from('sleeps').select('*').eq('family_id', familyId).gte('started_at', since),
     ]);
     const out: Draft[] = [];
-    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz) }));
-    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null }));
-    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz) }));
-    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null }));
+    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
+    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null }));
+    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
+    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
     out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
     setEntries(out);
   }, [familyId]);
@@ -252,6 +255,12 @@ const Chip = ({ t, label, on, onPress }: any) => (
 const Card = ({ t, children, style }: any) => <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>;
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
 const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
+const Label = ({ t, children, hint }: any) => (
+  <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 6, marginBottom: 8 }}>
+    <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' }}>{children}</Text>
+    {hint ? <Text style={{ color: t.sub, fontSize: 12 }}>{hint}</Text> : null}
+  </View>
+);
 
 function Empty({ t, emoji, title, body }: any) {
   return (
@@ -263,11 +272,11 @@ function Empty({ t, emoji, title, body }: any) {
   );
 }
 
-function Press({ onPress, style, children }: any) {
+function Press({ onPress, onLongPress, style, children }: any) {
   const v = useRef(new Animated.Value(1)).current;
   const to = (n: number) => Animated.spring(v, { toValue: n, useNativeDriver: true, speed: 40, bounciness: 8 }).start();
   return (
-    <Pressable onPress={onPress} onPressIn={() => to(0.92)} onPressOut={() => to(1)} style={style}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={450} onPressIn={() => to(0.92)} onPressOut={() => to(1)} style={style}>
       <Animated.View style={{ transform: [{ scale: v }], width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}>{children}</Animated.View>
     </Pressable>
   );
@@ -434,10 +443,12 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   const [at, setAt] = useState(new Date());
   const [dur, setDur] = useState('');
   const [amt, setAmt] = useState('');
+  const [note, setNote] = useState('');
   useEffect(() => {
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at));
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
+    setNote(draft.notes ?? '');
   }, [draft]);
   if (!draft) return null;
   const editing = !!draft.id;
@@ -452,7 +463,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
     const d = parseInt(dur, 10);
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
-    onSave({ ...draft, kind, at: at.toISOString(), end, oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null });
+    onSave({ ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null, oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null });
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -480,6 +491,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
           </View>
         )}
         {m.timed && <Input t={t} placeholder="Minutes (leave empty if still running)" keyboardType="number-pad" value={dur} onChangeText={setDur} />}
+        <Input t={t} style={{ height: 90, textAlignVertical: 'top' }} multiline placeholder="Note (optional), e.g. spit up, mustard yellow, fussy" value={note} onChangeText={setNote} />
         <Btn t={t} label="Save" onPress={save} />
         <View style={{ height: 10 }} />
         <Btn t={t} label="Cancel" soft onPress={onClose} />
@@ -541,7 +553,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
   });
 
   const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
-    const r = toRow(kind, base, at, end, oz);
+    const r = toRow(kind, base, at, end, oz, null);
     const { error } = await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
     await reload();
@@ -561,17 +573,19 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
   };
   const press = (k: Kind) => {
     tap();
-    if (k === 'bottle') return setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null });
+    if (k === 'bottle') return setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null });
     if (META[k].timed) { const a = active.find((e) => e.kind === k); return a ? stop(a) : start(k); }
     insert(k, new Date().toISOString(), null, null);
   };
+  const longPress = (k: Kind) => { tap(); setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null }); };
   const onSave = async (d: Draft) => {
-    const r = toRow(d.kind, base, d.at, d.end, d.oz);
+    const r = toRow(d.kind, base, d.at, d.end, d.oz, d.notes ?? null);
     const { error } = d.id ? await supabase.from(r.table).update(r.row).eq('id', d.id) : await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
     setModal(null); reload();
   };
   const onDelete = async (d: Draft) => { await supabase.from(d.table!).delete().eq('id', d.id!); setModal(null); reload(); };
+  const track = t.dark ? '#ffffff22' : '#00000012';
 
   return (
     <View style={{ flex: 1 }}>
@@ -608,9 +622,11 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
           </Pulse>
         ))}
 
+        <Label t={t} hint="Information only">Right now</Label>
+
         {feed.on && lastFeed ? (
-          <Card t={t} style={[{ flexDirection: 'row', alignItems: 'center' }, overdue ? { backgroundColor: PAL.peach } : { backgroundColor: PAL.feed + '66' }]}>
-            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={t.dark ? '#ffffff22' : '#ffffffaa'}>
+          <Card t={t} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
+            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track}>
               <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
             </Ring>
             <View style={{ marginLeft: 14, flex: 1 }}>
@@ -620,38 +636,40 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
           </Card>
         ) : null}
 
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.feed + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
-          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.pee + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
-          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.sleep + '77' }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.feed }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.pee }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-          <Card t={t} style={{ flex: 1, marginBottom: 0, flexDirection: 'row', alignItems: 'center', backgroundColor: PAL.peach + '88' }}>
-            <Ring size={54} progress={prefs.goal > 0 ? bottleOz / prefs.goal : 0} color={t.accent} track={t.dark ? '#ffffff22' : '#ffffffaa'}><Text style={{ fontSize: 18 }}>🍼</Text></Ring>
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
+            <Ring size={54} progress={prefs.goal > 0 ? bottleOz / prefs.goal : 0} color={t.accent} track={track}><Text style={{ fontSize: 18 }}>🍼</Text></Ring>
             <View style={{ marginLeft: 10, flex: 1 }}>
               <Text style={{ color: t.sub, fontSize: 11 }}>Bottle since 8 AM</Text>
-              <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 18 }}>{fmtAmt(bottleOz, unit)}</Text>
-              <Text style={{ color: t.sub, fontSize: 11 }}>goal {fmtAmt(prefs.goal, unit)}</Text>
+              <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20 }}>{fmtOzTotal(bottleOz)}</Text>
+              <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(bottleOz)} · goal {fmtOzTotal(prefs.goal)}</Text>
             </View>
           </Card>
-          <Card t={t} style={{ flex: 1, marginBottom: 0, backgroundColor: PAL.pump + '88', justifyContent: 'center' }}>
+          <Card t={t} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
             <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since 8 AM</Text>
-            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtAmt(pumpOz, unit)}</Text>
+            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(pumpOz)}</Text>
+            <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(pumpOz)}</Text>
           </Card>
         </View>
 
+        <Label t={t} hint="Tap to log · hold to add a note">Log</Label>
         <View style={s.grid}>
           {TILES.map((k) => {
             const on = active.some((e) => e.kind === k);
             return (
-              <Press key={k} onPress={() => press(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 2 : 0, borderColor: t.ink }]}>
-                <Text style={{ fontSize: 26 }}>{META[k].emoji}</Text>
-                <Text style={{ color: t.ink, fontFamily: F.bold, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
+              <Press key={k} onPress={() => press(k)} onLongPress={() => longPress(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+                <Text style={{ fontSize: 28 }}>{META[k].emoji}</Text>
+                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
               </Press>
             );
           })}
-          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null }); }} style={[s.tile, { backgroundColor: t.line }]}>
+          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null }); }} style={[s.tile, { backgroundColor: t.line, borderWidth: 2, borderStyle: 'dashed', borderColor: t.sub }]}>
             <Ionicons name="add" size={28} color={t.text} />
             <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 12 }}>Past entry</Text>
           </Press>
@@ -669,6 +687,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
                     {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
+                    {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
@@ -679,7 +698,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs, open
             </View>
           </View>
         ))}
-        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a button above to log the first feed, diaper or nap." />}
         <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={onDelete} />
       </ScrollView>
       {party && <Confetti onDone={() => setParty(false)} />}
@@ -756,10 +775,19 @@ function Tips({ t }: { t: T }) {
 
 function Community({ t }: { t: T }) {
   const [posts, setPosts] = useState<any[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [body, setBody] = useState('');
   const load = useCallback(async () => {
     const { data } = await supabase.from('posts').select('id, body, author_id, created_at').order('created_at', { ascending: false }).limit(50);
-    setPosts(data ?? []);
+    const list = data ?? [];
+    setPosts(list);
+    const ids = Array.from(new Set(list.map((p: any) => p.author_id)));
+    if (ids.length) {
+      const { data: n } = await supabase.from('community_names').select('user_id,username').in('user_id', ids);
+      const map: Record<string, string> = {};
+      (n ?? []).forEach((x: any) => { if (x.username) map[x.user_id] = x.username; });
+      setNames(map);
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
   const post = async () => {
@@ -778,13 +806,14 @@ function Community({ t }: { t: T }) {
       ListEmptyComponent={<Empty t={t} emoji="💜" title="No posts yet" body="Be the first to share a tip or ask for support." />}
       ListHeaderComponent={<View>
         <Text style={[s.h1, { color: t.text }]}>Community</Text>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Do not post your baby's full name, photos or location.</Text>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Posts show only a username (or Anonymous parent). Do not post your baby's full name, photos or location. Set your username in Settings.</Text>
         <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
         <Btn t={t} label="Post" onPress={post} />
         <View style={{ height: 14 }} />
       </View>}
       renderItem={({ item }) => (
         <Card t={t}>
+          <Text style={{ color: t.accent, fontFamily: F.bold, marginBottom: 4 }}>{names[item.author_id] ?? 'Anonymous parent'}</Text>
           <Text style={{ color: t.text, lineHeight: 21 }}>{item.body}</Text>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <Text style={{ color: t.sub, fontSize: 12 }}>{ago(item.created_at)}</Text>
@@ -839,10 +868,16 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs,
   const [hasKey, setHasKey] = useState(false);
   const [custom, setCustom] = useState('');
   const [goalText, setGoalText] = useState('');
+  const [uname, setUname] = useState('');
+  const [curUname, setCurUname] = useState<string | null>(null);
   const unit: Unit = prefs.unit;
   useEffect(() => {
     supabase.from('families').select('invite_code').eq('id', familyId).then(({ data }) => setCode(data?.[0]?.invite_code ?? ''));
     supabase.from('family_members').select('display_name').eq('family_id', familyId).then(({ data }) => setMembers(data ?? []));
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      supabase.from('profiles').select('username').eq('user_id', data.user.id).limit(1).then(({ data: p }) => setCurUname(p?.[0]?.username ?? null));
+    });
     SecureStore.getItemAsync('ai_key').then((k) => setHasKey(!!k)).catch(() => {});
     SecureStore.getItemAsync('ai_provider').then((p) => p && setProvider(p)).catch(() => {});
   }, [familyId]);
@@ -865,10 +900,20 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs,
     setFeed({ ...feed, hours: h }); setCustom(''); tap();
   };
   const saveGoal = () => {
-    const v = parseFloat(goalText.replace(',', '.'));
-    const g = isNaN(v) ? 0 : toOz(v, unit);
-    if (!(g >= 1 && g <= 100)) return Alert.alert(unit === 'ml' ? 'Enter a number from 30 to 3000' : 'Enter a number from 1 to 100');
-    setPrefs({ ...prefs, goal: Math.round(g * 10000) / 10000 }); setGoalText(''); tap();
+    const g = parseFloat(goalText.replace(',', '.'));
+    if (!(g >= 1 && g <= 100)) return Alert.alert('Enter a number of ounces from 1 to 100');
+    setPrefs({ ...prefs, goal: g }); setGoalText(''); tap();
+  };
+  const saveUname = async (clear?: boolean) => {
+    const v = clear ? '' : uname.trim();
+    if (v && !/^[A-Za-z0-9_]{3,20}$/.test(v)) return Alert.alert('Username', 'Use 3 to 20 letters, numbers or underscores. No spaces, no email addresses.');
+    const { error } = await supabase.rpc('set_username', { new_name: v });
+    if (error) {
+      if ((error as any).code === '23505') return Alert.alert('Username', 'That username is taken. Try another.');
+      return Alert.alert('Error', error.message);
+    }
+    setCurUname(v || null); setUname(''); tap();
+    Alert.alert('Saved', v ? `Community posts will show "${v}".` : 'Community posts will show "Anonymous parent".');
   };
   return (
     <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 260 }}>
@@ -881,13 +926,23 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs,
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['girl', '🌸 Girl'], ['boy', '💙 Boy'], ['neutral', '✨ Neutral']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
         </View>
-        <Text style={{ color: t.sub, marginVertical: 8 }}>Bottle and pump amounts</Text>
+        <Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['ml', 'Milliliters (ml)'], ['oz', 'Ounces (oz)']] as [Unit, string][]).map(([u, l]) => <Chip key={u} t={t} label={l} on={unit === u} onPress={() => { tap(); setPrefs({ ...prefs, unit: u }); }} />)}
         </View>
-        <Text style={{ color: t.sub, marginVertical: 8 }}>Daily bottle goal: {fmtAmt(prefs.goal, unit)} (the ring on Today)</Text>
-        <Input t={t} placeholder={unit === 'ml' ? 'New goal in ml (e.g. 600)' : 'New goal in oz (e.g. 20)'} keyboardType="decimal-pad" value={goalText} onChangeText={setGoalText} />
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Daily totals always show in ounces, with ml next to them.</Text>
+        <Text style={{ color: t.sub, marginVertical: 8 }}>Daily bottle goal: {fmtOzTotal(prefs.goal)} ({fmtMlSub(prefs.goal)}). It fills the ring on Today.</Text>
+        <Input t={t} placeholder="New goal in oz (e.g. 20)" keyboardType="decimal-pad" value={goalText} onChangeText={setGoalText} />
         <Btn t={t} soft label="Save goal" onPress={saveGoal} />
+      </Card>
+
+      <Text style={[s.h2, { color: t.text }]}>Community name</Text>
+      <Card t={t}>
+        <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 6 }}>{curUname ? `Your username: ${curUname}` : 'No username set (you appear as Anonymous parent)'}</Text>
+        <Text style={{ color: t.sub, marginBottom: 10 }}>Optional. Only this name appears on Community posts, never your real name or email. Pick something that does not identify you or your baby.</Text>
+        <Input t={t} placeholder="New username (3-20 letters, numbers, _)" autoCapitalize="none" autoCorrect={false} value={uname} onChangeText={setUname} />
+        <Btn t={t} label="Save username" onPress={() => saveUname(false)} />
+        {curUname ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Go back to Anonymous" onPress={() => saveUname(true)} /></View> : null}
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Feeding reminder</Text>
@@ -942,7 +997,7 @@ const s = StyleSheet.create({
   h2: { fontSize: 19, fontFamily: 'Nunito_700Bold', marginVertical: 10 },
   input: { padding: 14, borderRadius: 16, marginBottom: 10, fontSize: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '23%', aspectRatio: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  tile: { width: '23%', aspectRatio: 1, borderRadius: 24, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
