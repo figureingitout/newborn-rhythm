@@ -10,6 +10,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
+import More from './screens/More';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -202,10 +203,9 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
-  { k: 'Tips', on: 'bulb', off: 'bulb-outline' },
   { k: 'Community', on: 'people', off: 'people-outline' },
   { k: 'Ask', on: 'chatbubble-ellipses', off: 'chatbubble-ellipses-outline' },
-  { k: 'Settings', on: 'settings', off: 'settings-outline' },
+  { k: 'More', on: 'ellipsis-horizontal-circle', off: 'ellipsis-horizontal-circle-outline' },
 ];
 
 export default function App() {
@@ -252,10 +252,16 @@ export default function App() {
       <View style={{ flex: 1 }}>
         {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} />}
-        {tab === 'Tips' && <Tips t={t} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Ask' && <Ask t={t} entries={entries} baby={baby} />}
-        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+        {tab === 'More' && (
+          <More
+            t={t} familyId={familyId} baby={baby}
+            sync={() => syncNotifications(familyId)}
+            renderTips={() => <Tips t={t} />}
+            renderSettings={() => <Settings t={t} familyId={familyId} baby={baby} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+          />
+        )}
       </View>
       <Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>
         <Ionicons name="chatbox-ellipses-outline" size={20} color={t.accent} />
