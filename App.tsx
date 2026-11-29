@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, Animated, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
@@ -331,24 +331,35 @@ function Press({ onPress, onLongPress, style, children }: any) {
   );
 }
 
+const SCREEN_W = Dimensions.get('window').width;
 function SwipeRow({ children, onDelete }: any) {
   const x = useRef(new Animated.Value(0)).current;
-  const open = useRef(false);
-  const snap = (to: number) => { open.current = to !== 0; Animated.spring(x, { toValue: to, useNativeDriver: true, bounciness: 0 }).start(); };
+  const busy = useRef(false);
   const pan = useRef(PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-    onPanResponderMove: (_e, g) => { const b = open.current ? -88 : 0; x.setValue(Math.max(-88, Math.min(0, b + g.dx))); },
-    onPanResponderRelease: (_e, g) => { const b = open.current ? -88 : 0; snap(b + g.dx < -44 ? -88 : 0); },
-    onPanResponderTerminate: () => snap(open.current ? -88 : 0),
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_e, g) => { if (!busy.current) x.setValue(Math.min(0, g.dx)); },
+    onPanResponderRelease: (_e, g) => {
+      if (busy.current) return;
+      if (g.dx < -SCREEN_W * 0.35 || (g.vx < -0.9 && g.dx < -60)) {
+        busy.current = true;
+        Animated.timing(x, { toValue: -SCREEN_W, duration: 160, useNativeDriver: true }).start(() => {
+          onDelete();
+          x.setValue(0);
+          busy.current = false;
+        });
+      } else {
+        Animated.spring(x, { toValue: 0, useNativeDriver: true, speed: 24, bounciness: 4 }).start();
+      }
+    },
+    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start(),
   })).current;
+  const bgOpacity = x.interpolate({ inputRange: [-60, -10, 0], outputRange: [1, 0.6, 0], extrapolate: 'clamp' });
   return (
     <View style={{ marginBottom: 8 }}>
-      <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 96, borderRadius: 18, backgroundColor: '#E5484D' }}>
-        <Pressable onPress={() => { snap(0); onDelete(); }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="trash" size={22} color="#fff" />
-          <Text style={{ color: '#fff', fontFamily: F.bold, fontSize: 12, marginTop: 2 }}>Delete</Text>
-        </Pressable>
-      </View>
+      <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: 18, backgroundColor: '#E5484D', opacity: bgOpacity, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 22 }}>
+        <Ionicons name="trash" size={24} color="#fff" />
+      </Animated.View>
       <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
     </View>
   );
@@ -558,13 +569,14 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
   const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
   const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8, marginTop: 6 };
+  const startsTimer = !editing && m.timed && !(parseInt(dur, 10) > 0);
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
           <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 26 }}>{m.emoji}</Text></View>
           <View style={{ flex: 1 }}>
-            <Text style={[s.h1, { color: t.text, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : 'Add details'}</Text>
+            <Text style={[s.h1, { color: t.text, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
           </View>
         </View>
@@ -636,13 +648,13 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
         {m.timed && (
           <View>
             <Text style={sec}>How long</Text>
-            <Input t={t} placeholder="Minutes (leave empty if still running)" keyboardType="number-pad" value={dur} onChangeText={setDur} />
+            <Input t={t} placeholder={editing ? 'Minutes' : 'Minutes (leave empty to start a running timer)'} keyboardType="number-pad" value={dur} onChangeText={setDur} />
           </View>
         )}
 
         <Text style={sec}>Note</Text>
         <Input t={t} style={{ height: 90, textAlignVertical: 'top' }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
-        <Btn t={t} label="Save" onPress={save} />
+        <Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} />
         <View style={{ height: 10 }} />
         <Btn t={t} label="Cancel" soft onPress={onClose} />
         {editing && <View style={{ marginTop: 10 }}><Btn t={t} label="Delete entry" danger onPress={() => Alert.alert('Delete this entry?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => onDelete(draft) }])} /></View>}
@@ -708,12 +720,6 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
     if (g && g.title === title) g.items.push(e); else groups.push({ title, items: [e] });
   });
 
-  const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
-    const r = toRow(kind, base, at, end, oz);
-    const { error } = await supabase.from(r.table).insert(r.row);
-    if (error) Alert.alert('Error', error.message);
-    await reload();
-  };
   const stop = async (e: Draft) => {
     tap();
     const end = new Date().toISOString();
@@ -725,16 +731,22 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const start = async (k: Kind) => {
     const now = new Date().toISOString();
     for (const o of active.filter((e) => META[e.kind].grp === META[k].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
-    await insert(k, now, null, null);
+    const r = toRow(k, base, now, null, null);
+    const { error } = await supabase.from(r.table).insert(r.row);
+    if (error) Alert.alert('Error', error.message);
+    await reload();
   };
   const press = (k: Kind) => {
     tap();
-    if (k === 'bottle') return setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null });
-    if (META[k].timed) { const a = active.find((e) => e.kind === k); return a ? stop(a) : start(k); }
-    insert(k, new Date().toISOString(), null, null);
+    const a = META[k].timed ? active.find((e) => e.kind === k) : undefined;
+    if (a) return stop(a);
+    setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null });
   };
-  const longPress = (k: Kind) => { tap(); setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null }); };
   const onSave = async (d: Draft) => {
+    if (!d.id && META[d.kind].timed && !d.end) {
+      const now = new Date().toISOString();
+      for (const o of active.filter((e) => META[e.kind].grp === META[d.kind].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
+    }
     const r = toRow(d.kind, base, d.at, d.end, d.oz, d);
     const { error } = d.id ? await supabase.from(r.table).update(r.row).eq('id', d.id) : await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
@@ -757,8 +769,8 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   return (
     <View style={{ flex: 1 }}>
       <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 90 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
-        <View style={{ marginRight: 52, flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 130 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
           <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
@@ -822,12 +834,12 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </Card>
         </View>
 
-        <Label t={t} hint="Tap to log · hold for details">Log</Label>
+        <Label t={t} hint="Tap a tile to add details">Log</Label>
         <View style={s.grid}>
           {TILES.map((k) => {
             const on = active.some((e) => e.kind === k);
             return (
-              <Press key={k} onPress={() => press(k)} onLongPress={() => longPress(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+              <Press key={k} onPress={() => press(k)} style={[s.tile, { backgroundColor: META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
                 <Text style={{ fontSize: 28 }}>{META[k].emoji}</Text>
                 <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : META[k].label}</Text>
               </Press>
@@ -841,7 +853,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
 
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
         <Text style={[s.h2, { color: t.text }]}>Recent</Text>
-        <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to add details. Swipe left to delete.</Text>
+        <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>
         {groups.map((g) => (
           <View key={g.title} style={{ marginBottom: 6 }}>
             <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
@@ -866,11 +878,11 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             </View>
           </View>
         ))}
-        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a button above to log the first feed, diaper or nap." />}
+        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
         <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
       </ScrollView>
       {undo && (
-        <View style={{ position: 'absolute', left: 16, right: 16, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View style={{ position: 'absolute', left: 16, right: 70, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: '#fff', fontFamily: F.semi }}>Deleted {META[undo.kind].label}</Text>
           <Pressable onPress={doUndo}><Text style={{ color: '#FBD9C0', fontFamily: F.heavy }}>Undo</Text></Pressable>
         </View>
@@ -1120,7 +1132,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 18, marginBottom: 8 },
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
-  fab: { position: 'absolute', top: 10, right: 14, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  fab: { position: 'absolute', bottom: 74, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   tabbar: { flexDirection: 'row', paddingBottom: Platform.OS === 'ios' ? 6 : 0, borderTopWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
 });
