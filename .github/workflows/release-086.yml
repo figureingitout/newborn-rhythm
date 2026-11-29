@@ -1,0 +1,52 @@
+name: Release 0.8.6 tile layout
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-086.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-086
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.6 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); x = a.read_text()
+          x = swap(x, "tile: { width: '23%'", "tile: { width: '31%'")
+          x = swap(x, ': press(k))} style={[s.tile, { backgroundColor: isD ?', ": press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ?")
+          x = swap(x, 'hint="Tap a tile. Change the date or time to log an earlier entry."', 'hint="Tap a tile. Hold Nurse to start a timer."')
+          a.write_text(x)
+          j = pathlib.Path('app.json'); y = j.read_text()
+          j.write_text(swap(y, '"version": "0.8.5"', '"version": "0.8.6"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.6'" not in h, 'changelog'
+          note = "\n  { v: '0.8.6', notes: ['Today: the six tiles now sit three per row, bigger, with no empty gap.', 'Press and hold Nurse L or Nurse R to start the timer right away.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts
+          git commit -m 'v0.8.6: three-per-row tiles, hold Nurse to start timer'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.8.6
