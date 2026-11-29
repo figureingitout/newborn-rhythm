@@ -41,7 +41,7 @@ function useTheme(mode: Mode) {
 type T = ReturnType<typeof useTheme>;
 
 type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string };
+type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
 const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
   nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
   nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
@@ -53,6 +53,25 @@ const META: Record<Kind, { label: string; emoji: string; color: string; timed: b
 };
 const TILES: Kind[] = ['nurseL', 'nurseR', 'bottle', 'sleep', 'pee', 'poop', 'pump'];
 const FEEDS: Kind[] = ['nurseL', 'nurseR', 'bottle'];
+
+const STOOL_COLORS: [string, string][] = [['yellow', 'Yellow'], ['green', 'Green'], ['brown', 'Brown'], ['black', 'Black'], ['red', 'Red'], ['white', 'White / gray']];
+const STOOL_CONSIST: [string, string][] = [['seedy', 'Soft / seedy'], ['pasty', 'Pasty'], ['runny', 'Runny / watery'], ['hard', 'Hard / pebbly']];
+const SIZES: [string, string][] = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
+const PEE_AMTS: [string, string][] = [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']];
+const FEED_TYPES: [string, string][] = [['formula', 'Formula'], ['breast_milk', 'Breast milk'], ['mixed', 'Mixed']];
+const LBL: Record<string, string> = { yellow: 'Yellow', green: 'Green', brown: 'Brown', black: 'Black', red: 'Red', white: 'White/gray', seedy: 'Soft/seedy', pasty: 'Pasty', runny: 'Runny', hard: 'Hard/pebbly', small: 'Small', medium: 'Medium', normal: 'Normal', large: 'Large', formula: 'Formula', breast_milk: 'Breast milk', mixed: 'Mixed' };
+const extra = (e: Draft) => {
+  const p: (string | null | undefined | false)[] = [];
+  if (e.kind === 'bottle') p.push(e.feedType && LBL[e.feedType]);
+  if (e.kind === 'poop') { p.push(e.stoolColor && LBL[e.stoolColor]); p.push(e.stoolConsist && LBL[e.stoolConsist]); p.push(e.stoolAmt && LBL[e.stoolAmt]); p.push(e.blood ? 'blood/mucus' : null); }
+  if (e.kind === 'pee') p.push(e.peeAmt && LBL[e.peeAmt]);
+  return p.filter(Boolean).join(' · ');
+};
+const COLOR_NOTES: Record<string, string> = {
+  red: 'Red stool is worth mentioning to your pediatrician.',
+  white: 'White or gray stool is worth a call to your pediatrician, especially if it happens more than once.',
+  black: 'Black, tarry stool is normal in the first days after birth. After that, mention it to your pediatrician.',
+};
 
 const ML = 29.5735;
 const toOz = (v: number, u: Unit) => (u === 'ml' ? v / ML : v);
@@ -87,11 +106,12 @@ const dayLabel = (d: Date) => {
 };
 const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'overnight');
 
-function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, notes: string | null): { table: string; row: any } {
-  const n = notes && notes.trim() ? notes.trim() : null;
-  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n } };
-  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n } };
-  if (kind === 'pee' || kind === 'poop') return { table: 'diapers', row: { ...base, kind, logged_at: at, notes: n } };
+function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
+  const n = x.notes && x.notes.trim() ? x.notes.trim() : null;
+  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, feed_type: x.feedType ?? null } };
+  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, feed_type: 'breast_milk' } };
+  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
+  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
   if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
   return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
 }
@@ -108,8 +128,8 @@ function useLogs(familyId: string | null) {
       supabase.from('sleeps').select('*').eq('family_id', familyId).gte('started_at', since),
     ]);
     const out: Draft[] = [];
-    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
-    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null }));
+    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, feedType: x.feed_type ?? null }));
+    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
     (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
     (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
     out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
@@ -130,7 +150,7 @@ async function syncNotifications(familyId: string) {
     if (!(await ensurePermission())) return;
     const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
     const all = await Notifications.getAllScheduledNotificationsAsync();
-    for (const n of all) if (n.identifier !== 'next-feed') await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    for (const n of all) if (n.identifier !== 'next-feed' && n.identifier !== 'next-feed-prep') await Notifications.cancelScheduledNotificationAsync(n.identifier);
     for (const i of data ?? []) {
       const lead = i.remind_minutes_before ?? 10;
       const d = new Date(+new Date(i.starts_at) - lead * 60000);
@@ -145,10 +165,10 @@ async function syncNotifications(familyId: string) {
   } catch {}
 }
 
-type FeedCfg = { on: boolean; hours: number };
+type FeedCfg = { on: boolean; hours: number; lead: number };
 function useFeedCfg() {
-  const [cfg, setCfg] = useState<FeedCfg>({ on: true, hours: 3 });
-  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(JSON.parse(v)); }).catch(() => {}); }, []);
+  const [cfg, setCfg] = useState<FeedCfg>({ on: true, hours: 3, lead: 15 });
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg({ on: true, hours: 3, lead: 15, ...JSON.parse(v) }); }).catch(() => {}); }, []);
   const update = (c: FeedCfg) => { setCfg(c); AsyncStorage.setItem('feed_cfg', JSON.stringify(c)).catch(() => {}); };
   return { cfg, update };
 }
@@ -156,10 +176,21 @@ function useFeedCfg() {
 async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
   try {
     await Notifications.cancelScheduledNotificationAsync('next-feed');
+    await Notifications.cancelScheduledNotificationAsync('next-feed-prep');
     if (!cfg.on || !lastStart) return;
     const when = new Date(+new Date(lastStart) + cfg.hours * 3600000);
     if (+when <= Date.now()) return;
     if (!(await ensurePermission())) return;
+    if (cfg.lead > 0) {
+      const prep = new Date(+when - cfg.lead * 60000);
+      if (+prep > Date.now()) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: 'next-feed-prep',
+          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.` },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: prep },
+        });
+      }
+    }
     await Notifications.scheduleNotificationAsync({
       identifier: 'next-feed',
       content: { title: 'Feeding time', body: `${babyName} is due for a feed (${cfg.hours}h since the last one started).` },
@@ -209,7 +240,7 @@ export default function App() {
   }, [session]);
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
-  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, baby?.name]);
+  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, baby?.name]);
 
   if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   if (!session) return <Auth t={t} />;
@@ -264,6 +295,13 @@ const Label = ({ t, children, hint }: any) => (
     {hint ? <Text style={{ color: t.sub, fontSize: 12 }}>{hint}</Text> : null}
   </View>
 );
+function Opts({ t, items, value, onChange }: any) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      {items.map(([k, l]: [string, string]) => <Chip key={k} t={t} label={l} on={value === k} onPress={() => onChange(value === k ? null : k)} />)}
+    </View>
+  );
+}
 
 function Empty({ t, emoji, title, body }: any) {
   return (
@@ -474,11 +512,19 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   const [dur, setDur] = useState('');
   const [amt, setAmt] = useState('');
   const [note, setNote] = useState('');
+  const [feedType, setFeedType] = useState<string | null>(null);
+  const [sColor, setSColor] = useState<string | null>(null);
+  const [sCons, setSCons] = useState<string | null>(null);
+  const [sAmt, setSAmt] = useState<string | null>(null);
+  const [blood, setBlood] = useState(false);
+  const [peeAmt, setPeeAmt] = useState<string | null>(null);
   useEffect(() => {
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at));
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
-    setNote(draft.notes ?? '');
+    setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
+    setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
+    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null);
   }, [draft]);
   if (!draft) return null;
   const editing = !!draft.id;
@@ -493,35 +539,101 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
     const d = parseInt(dur, 10);
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
-    onSave({ ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null, oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null });
+    onSave({
+      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null,
+      oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null,
+      feedType: kind === 'bottle' ? feedType : null,
+      stoolColor: kind === 'poop' ? sColor : null, stoolConsist: kind === 'poop' ? sCons : null, stoolAmt: kind === 'poop' ? sAmt : null,
+      blood: kind === 'poop' ? blood : false, peeAmt: kind === 'pee' ? peeAmt : null,
+    });
   };
+  const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
+  const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
+  const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8, marginTop: 6 };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
-        <Text style={[s.h1, { color: t.text }]}>{editing ? 'Edit entry' : 'Add entry'}</Text>
-        {!editing && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
+          <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 26 }}>{m.emoji}</Text></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.h1, { color: t.text, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : 'Add details'}</Text>
+            <Text style={{ color: t.sub, fontFamily: F.semi }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
+          </View>
+        </View>
+
+        {draft.pick && !editing && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
             {TILES.map((k) => <Chip key={k} t={t} label={`${META[k].emoji} ${META[k].label}`} on={kind === k} onPress={() => setKind(k)} />)}
           </View>
         )}
-        {editing && <Text style={{ color: t.text, fontSize: 18, marginBottom: 8 }}>{m.emoji} {m.label}</Text>}
+
         <Card t={t}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: t.text, fontSize: 16 }}>Start time</Text>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>When</Text>
             <DateTimePicker value={at} mode="datetime" display="compact" themeVariant={t.dark ? 'dark' : 'light'} onChange={(_e: any, d?: Date) => d && setAt(d)} />
           </View>
         </Card>
+
+        {kind === 'bottle' && (
+          <View>
+            <Text style={sec}>What was in the bottle</Text>
+            <Opts t={t} items={FEED_TYPES} value={feedType} onChange={setFeedType} />
+          </View>
+        )}
+
         {(kind === 'bottle' || kind === 'pump') && (
           <View>
+            <Text style={sec}>How much</Text>
             <View style={{ flexDirection: 'row' }}>
               <Chip t={t} label="ml" on={unit === 'ml'} onPress={() => switchUnit('ml')} />
               <Chip t={t} label="oz" on={unit === 'oz'} onPress={() => switchUnit('oz')} />
             </View>
-            <Input t={t} placeholder={unit === 'ml' ? 'Amount in ml (e.g. 60)' : 'Amount in oz (e.g. 2.5)'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
+            <Input t={t} style={{ fontSize: 34, textAlign: 'center', fontFamily: F.heavy, paddingVertical: 18 }} placeholder={unit === 'ml' ? '0 ml' : '0 oz'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {quick.map((q) => <Chip key={q} t={t} label={`${q} ${unit}`} on={amt === String(q)} onPress={() => setAmt(String(q))} />)}
+            </View>
           </View>
         )}
-        {m.timed && <Input t={t} placeholder="Minutes (leave empty if still running)" keyboardType="number-pad" value={dur} onChangeText={setDur} />}
-        <Input t={t} style={{ height: 90, textAlignVertical: 'top' }} multiline placeholder="Note (optional), e.g. spit up, mustard yellow, fussy" value={note} onChangeText={setNote} />
+
+        {kind === 'poop' && (
+          <View>
+            <Text style={sec}>Color</Text>
+            <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />
+            {warn ? (
+              <Card t={t} style={{ backgroundColor: PAL.peach, flexDirection: 'row' }}>
+                <Text style={{ marginRight: 8 }}>⚠️</Text>
+                <Text style={{ color: t.ink, flex: 1, lineHeight: 20 }}>{warn} This is for your records and is not a diagnosis.</Text>
+              </Card>
+            ) : null}
+            <Text style={sec}>Consistency</Text>
+            <Opts t={t} items={STOOL_CONSIST} value={sCons} onChange={setSCons} />
+            <Text style={sec}>How much</Text>
+            <Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} />
+            <Card t={t}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Blood or mucus seen</Text>
+                <Switch value={blood} onValueChange={setBlood} trackColor={{ true: t.accent, false: t.line }} />
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {kind === 'pee' && (
+          <View>
+            <Text style={sec}>How much</Text>
+            <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
+          </View>
+        )}
+
+        {m.timed && (
+          <View>
+            <Text style={sec}>How long</Text>
+            <Input t={t} placeholder="Minutes (leave empty if still running)" keyboardType="number-pad" value={dur} onChangeText={setDur} />
+          </View>
+        )}
+
+        <Text style={sec}>Note</Text>
+        <Input t={t} style={{ height: 90, textAlignVertical: 'top' }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
         <Btn t={t} label="Save" onPress={save} />
         <View style={{ height: 10 }} />
         <Btn t={t} label="Cancel" soft onPress={onClose} />
@@ -589,7 +701,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
   });
 
   const insert = async (kind: Kind, at: string, end: string | null, oz: number | null) => {
-    const r = toRow(kind, base, at, end, oz, null);
+    const r = toRow(kind, base, at, end, oz);
     const { error } = await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
     await reload();
@@ -615,7 +727,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
   };
   const longPress = (k: Kind) => { tap(); setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null }); };
   const onSave = async (d: Draft) => {
-    const r = toRow(d.kind, base, d.at, d.end, d.oz, d.notes ?? null);
+    const r = toRow(d.kind, base, d.at, d.end, d.oz, d);
     const { error } = d.id ? await supabase.from(r.table).update(r.row).eq('id', d.id) : await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
     setModal(null); reload();
@@ -627,7 +739,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
   };
   const doUndo = async () => {
     if (!undo) return;
-    const r = toRow(undo.kind, base, undo.at, undo.end, undo.oz, undo.notes ?? null);
+    const r = toRow(undo.kind, base, undo.at, undo.end, undo.oz, undo);
     const { error } = await supabase.from(r.table).insert(r.row);
     if (error) Alert.alert('Error', error.message);
     setUndo(null); reload();
@@ -699,7 +811,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
           </Card>
         </View>
 
-        <Label t={t} hint="Tap to log · hold to add a note">Log</Label>
+        <Label t={t} hint="Tap to log · hold for details">Log</Label>
         <View style={s.grid}>
           {TILES.map((k) => {
             const on = active.some((e) => e.kind === k);
@@ -710,7 +822,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
               </Press>
             );
           })}
-          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null }); }} style={[s.tile, { backgroundColor: t.line, borderWidth: 2, borderStyle: 'dashed', borderColor: t.sub }]}>
+          <Press onPress={() => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, notes: null, pick: true }); }} style={[s.tile, { backgroundColor: t.line, borderWidth: 2, borderStyle: 'dashed', borderColor: t.sub }]}>
             <Ionicons name="add" size={28} color={t.text} />
             <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 12 }}>Past entry</Text>
           </Press>
@@ -718,7 +830,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
 
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
         <Text style={[s.h2, { color: t.text }]}>Recent</Text>
-        <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Swipe left on an entry to delete it.</Text>
+        <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to add details. Swipe left to delete.</Text>
         {groups.map((g) => (
           <View key={g.title} style={{ marginBottom: 6 }}>
             <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
@@ -730,6 +842,7 @@ function Today({ t, familyId, baby, entries, reload, feed, prefs, setPrefs }: an
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
                       {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
+                      {extra(e) ? <Text style={{ color: t.sub, fontSize: 13 }}>{extra(e)}</Text> : null}
                       {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
@@ -996,6 +1109,10 @@ function Settings({ t, familyId, baby, onChange, feed, setFeed, prefs, setPrefs 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{[2, 2.5, 3, 4].map((h) => <Chip key={h} t={t} label={`${h}h`} on={feed.hours === h} onPress={() => setFeed({ ...feed, hours: h })} />)}</View>
         <Input t={t} placeholder="Or type your own hours (e.g. 2.75)" keyboardType="decimal-pad" value={custom} onChangeText={setCustom} />
         <Btn t={t} soft label="Use these hours" onPress={setHours} />
+        <Text style={{ color: t.sub, marginTop: 14, marginBottom: 8 }}>Heads-up before it is due, so you have time to get ready</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {[[0, 'Off'], [10, '10 min'], [15, '15 min'], [30, '30 min']].map(([v, l]) => <Chip key={String(v)} t={t} label={l} on={feed.lead === v} onPress={() => { tap(); setFeed({ ...feed, lead: v as number }); }} />)}
+        </View>
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Baby</Text>
