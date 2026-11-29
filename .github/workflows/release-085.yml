@@ -1,0 +1,54 @@
+name: Release 0.8.5 edit time picker
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-085.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-085
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.8.5 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          p = pathlib.Path('lib/pickers.tsx'); s = p.read_text()
+          s = swap(s, 'export function TimeField({ t, value, onChange }: any) {', 'export function TimeField({ t, value, onChange, spinner }: any) {')
+          s = swap(s, 'mode="time"\n      display="compact"', 'mode="time"\n      display={spinner ? "spinner" : "compact"}\n      style={spinner ? { width: 190, height: 120 } : undefined}')
+          p.write_text(s)
+          a = pathlib.Path('App.tsx'); x = a.read_text()
+          x = swap(x, '<TimeField t={t} value={at} onChange={setAt} />', '<TimeField t={t} value={at} onChange={setAt} spinner />')
+          a.write_text(x)
+          j = pathlib.Path('app.json'); y = j.read_text()
+          j.write_text(swap(y, '"version": "0.8.4"', '"version": "0.8.5"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.8.5'" not in h, 'changelog'
+          note = "\n  { v: '0.8.5', notes: ['Edit sheet: the time now uses a scroll wheel that stays put, to stop the time jumping to 6 PM.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts lib/pickers.tsx
+          git commit -m 'v0.8.5: time wheel in edit sheet'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.8.5
