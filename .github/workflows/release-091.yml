@@ -1,0 +1,94 @@
+name: Release 0.9.1 Ask answers from logs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-091.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-091
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.1 edits
+        run: |
+          cat > /tmp/sum.txt <<'EOF'
+            const buildSummary = async (age: string) => {
+              try {
+                const ML2 = 29.5735;
+                const since = new Date(Date.now() - 7 * 86400000).toISOString();
+                const nowD = new Date();
+                const empty = { data: [] as any[] };
+                const [f, d, z] = familyId ? await Promise.all([
+                  supabase.from('feedings').select('kind,started_at,amount_oz').eq('family_id', familyId).gte('started_at', since),
+                  supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).gte('logged_at', since),
+                  supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).gte('started_at', since),
+                ]) : [empty, empty, empty];
+                const feeds = ((f as any).data ?? []).map((x: any) => ({ at: +new Date(x.started_at), kind: x.kind, oz: x.amount_oz == null ? 0 : Number(x.amount_oz) }));
+                const dia = ((d as any).data ?? []).map((x: any) => ({ at: +new Date(x.logged_at), kind: x.kind }));
+                const slp = ((z as any).data ?? []).map((x: any) => ({ a: +new Date(x.started_at), b: x.ended_at ? +new Date(x.ended_at) : Math.min(Date.now(), +new Date(x.started_at) + 18 * 3600000) }));
+                const agoTxt = (ms: number) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
+                const lastOf = (arr: any[], fn: (x: any) => boolean) => arr.filter(fn).sort((p, q) => q.at - p.at)[0];
+                const lf = lastOf(feeds, () => true);
+                const lp = lastOf(dia, (x) => x.kind === 'pee');
+                const lk = lastOf(dia, (x) => x.kind === 'poop');
+                const s8 = new Date(); s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);
+                const since8Oz = feeds.filter((x: any) => x.kind === 'bottle' && x.at >= +s8).reduce((s: number, x: any) => s + x.oz, 0);
+                const days: string[] = [];
+                for (let i = 0; i < 7; i++) {
+                  const day = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - i);
+                  const a = +day, b = a + 86400000;
+                  const inD = (t: number) => t >= a && t < b;
+                  const fd = feeds.filter((x: any) => inD(x.at));
+                  const oz = fd.filter((x: any) => x.kind === 'bottle').reduce((s: number, x: any) => s + x.oz, 0);
+                  const sl = slp.reduce((s: number, x: any) => s + Math.max(0, Math.min(x.b, b) - Math.max(x.a, a)), 0);
+                  days.push(`${day.toLocaleDateString([], { weekday: 'short' })}${i === 0 ? ' (today so far)' : ''}: ${fd.length} feeds, bottle ${Math.round(oz * ML2)}ml, ${dia.filter((x: any) => inD(x.at) && x.kind === 'pee').length} pee, ${dia.filter((x: any) => inD(x.at) && x.kind === 'poop').length} poop, sleep ${Math.round((sl / 3600000) * 10) / 10}h`);
+                }
+                const txt = `Use ONLY these numbers for questions about the baby's logs. If something is not here, say you do not have it. ${age}Now: ${nowD.toLocaleString()}. Last feed: ${lf ? agoTxt(lf.at) : 'none'}. Last pee: ${lp ? agoTxt(lp.at) : 'none'}. Last poop: ${lk ? agoTxt(lk.at) : 'none'}. Since 8 AM: bottle ${Math.round(since8Oz * ML2)}ml (${Math.round(since8Oz * 10) / 10}oz). Calendar days, newest first: ${days.join('; ')}.`;
+                return txt.slice(0, 1450);
+              } catch (_e) {
+                return `${age}Log summary unavailable.`;
+              }
+            };
+
+          EOF
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          k = pathlib.Path('screens/Ask.tsx'); q = k.read_text()
+          assert q.count('    const summary = `') == 1, 'summary line'
+          i = q.index('    const summary = `'); j = q.index('\n', i)
+          q = q[:i] + '    const summary = await buildSummary(age);' + q[j:]
+          q = swap(q, '  return (\n    <ScrollView {...KB}', pathlib.Path('/tmp/sum.txt').read_text() + '  return (\n    <ScrollView {...KB}')
+          q = swap(q, 'const ASKS = [', "const ASKS = ['How much has the baby eaten today?', 'Summarize the last week', ")
+          k.write_text(q)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.0"', '"version": "0.9.1"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.1'" not in h, 'changelog'
+          note = "\n  { v: '0.9.1', notes: ['Ask now sees your last 7 days of logs, so it can answer questions like when the last poop was, how much the baby ate today, or give a weekly summary.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts screens/Ask.tsx
+          git commit -m 'v0.9.1: Ask answers questions from the last 7 days of logs'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.1
