@@ -1,0 +1,80 @@
+name: Release 0.9.2 patterns in Schedule, Settings tab
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-092.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-092
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.2 edits
+        run: |
+          cat > screens/ScheduleTab.tsx <<'TSX'
+          import React, { useState } from 'react';
+          import { View } from 'react-native';
+          import Schedule from './Schedule';
+          import Visits from './Visits';
+          import Patterns from './Patterns';
+          import { Chip } from '../lib/ui';
+
+          export default function ScheduleTab(p: any) {
+            const [v, setV] = useState('cal');
+            return (
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, paddingTop: 12 }}>
+                  <Chip t={p.t} label="Calendar" on={v === 'cal'} onPress={() => setV('cal')} />
+                  <Chip t={p.t} label="Feeding patterns" on={v === 'pat'} onPress={() => setV('pat')} />
+                  <Chip t={p.t} label="Doctor visits" on={v === 'doc'} onPress={() => setV('doc')} />
+                </View>
+                {v === 'cal' ? <Schedule {...p} /> : v === 'pat' ? <Patterns t={p.t} familyId={p.familyId} feed={p.feed} setFeed={p.setFeed} /> : <Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} />}
+              </View>
+            );
+          }
+          TSX
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); x = a.read_text()
+          x = swap(x, '<Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} />', '<Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />')
+          x = swap(x, "{ k: 'More', on: 'ellipsis-horizontal-circle', off: 'ellipsis-horizontal-circle-outline' },", "{ k: 'Settings', on: 'settings', off: 'settings-outline' },")
+          start = "        {tab === 'More' && ("
+          assert x.count(start) == 1, 'More block'
+          i = x.index(start)
+          endmark = '        )}\n'
+          j = x.index(endmark, i) + len(endmark)
+          new = "        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}\n"
+          x = x[:i] + new + x[j:]
+          a.write_text(x)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.1"', '"version": "0.9.2"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.2'" not in h, 'changelog'
+          note = "\n  { v: '0.9.2', notes: ['Feeding patterns moved into the Schedule tab.', 'The last tab is now Settings again, with no More menu.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts screens/ScheduleTab.tsx
+          git commit -m 'v0.9.2: Feeding patterns in Schedule, Settings tab replaces More'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.2
