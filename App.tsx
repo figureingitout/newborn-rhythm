@@ -961,7 +961,6 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           })}
         </View>
 
-        <Pressable onPress={() => { tap(); setProfile(true); }}><Card t={t} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, marginBottom: 0 }}><Text style={{ fontSize: 22, marginRight: 10 }}>👶</Text><Text style={{ color: t.text, fontFamily: F.bold, flex: 1 }}>{baby.name}'s profile and growth</Text><Ionicons name="chevron-forward" size={20} color={t.sub} /></Card></Pressable>
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
         <Text style={[s.h2, { color: t.text }]}>Recent</Text>
         <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>

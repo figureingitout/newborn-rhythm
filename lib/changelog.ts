@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.9', notes: ['Removed the profile card from Today. Tap the baby name to open the profile.', 'Built-in AI is limited to 5 asks for people outside the family.'] },
   { v: '0.9.8', notes: ['Hold the chat bubble for a moment, then drag it anywhere. It remembers where you put it. Settings has Reset bubble position.'] },
   { v: '0.9.7', notes: ['Light or dark: Settings now has Auto (follows your iPhone, the default), Light and Dark.', 'The chat bubble stretches across into Ask and Feedback buttons when tapped, and moves up out of the way on Schedule and Reports.', 'Ask/Feedback, feedback types and Day/Week/Month use the same big switch style.'] },
   { v: '0.9.6', notes: ['Baby profile: tap the baby name (or the profile card) on Today to see weight, length and head size, add measurements, and save birth and health details.', 'Reports/Supplies and Schedule switches moved to the bottom, closer to your thumb. Schedule switch is now big too.'] },
