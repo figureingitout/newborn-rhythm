@@ -37,7 +37,7 @@ const THEMES = {
   boy: { accent: '#5B9BE8', g1: '#DDEEFD', g2: '#D9F3E6' },
   neutral: { accent: '#8E86E8', g1: '#F1E6F7', g2: '#DFE6FB' },
 };
-type Prefs = { mode: Mode; unit: Unit; appearance?: string };
+type Prefs = { mode: Mode; unit: Unit; appearance?: string; fab?: { x: number; y: number } | null };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
   useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; setP(p as Prefs); } }).catch(() => {}); }, []);
@@ -249,7 +249,34 @@ export default function App() {
   const [fbMenu, setFbMenu] = useState(false);
   const [fbMode, setFbMode] = useState("ask");
   const fabY = useRef(new Animated.Value(112)).current;
-  useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);
+  useEffect(() => { Animated.spring(fabY, { toValue: prefs.fab ? 112 : tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab, !!prefs.fab]);
+  const drag = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  useEffect(() => { drag.setValue(prefs.fab ? { x: prefs.fab.x, y: prefs.fab.y } : { x: 0, y: 0 }); }, [prefs.fab?.x, prefs.fab?.y]);
+  const prefsRef = useRef(prefs); prefsRef.current = prefs;
+  const setPrefsRef = useRef(setPrefs); setPrefsRef.current = setPrefs;
+  const dg = useRef({ on: false, cancel: false, timer: null as any, bx: 0, by: 0, x: 0, y: 0 }).current;
+  const clampFab = (x: number, y: number) => { const { width: W, height: H } = Dimensions.get('window'); return { x: Math.max(-(W - 14 - 46 - 8), Math.min(6, x)), y: Math.max(-(H - 112 - 46 - 90), Math.min(20, y)) }; };
+  const pinFab = () => { dg.on = false; const lift = (fabY as any).__getValue() - 112; setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y - lift } }); };
+  const fabPan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => {
+      dg.on = false; dg.cancel = false;
+      const cur = (drag as any).__getValue(); dg.bx = cur.x; dg.by = cur.y; dg.x = cur.x; dg.y = cur.y;
+      clearTimeout(dg.timer);
+      dg.timer = setTimeout(() => { dg.on = true; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); }, 350);
+    },
+    onPanResponderMove: (_e, g) => {
+      if (!dg.on) { if (Math.abs(g.dx) > 8 || Math.abs(g.dy) > 8) { clearTimeout(dg.timer); dg.cancel = true; } return; }
+      const c = clampFab(dg.bx + g.dx, dg.by + g.dy); dg.x = c.x; dg.y = c.y; drag.setValue(c);
+    },
+    onPanResponderRelease: () => {
+      clearTimeout(dg.timer);
+      if (dg.on) { pinFab(); return; }
+      if (!dg.cancel) { tap(); setFbMenu((v: boolean) => !v); }
+    },
+    onPanResponderTerminate: () => { clearTimeout(dg.timer); if (dg.on) pinFab(); },
+  })).current;
   const { cfg: feed, update: setFeed } = useFeedCfg();
   const { entries, load } = useLogs(familyId && baby ? familyId : null);
   const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
@@ -316,7 +343,7 @@ export default function App() {
         {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
       </View>
       {fbMenu && (
-        <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+        <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, transform: [{ translateY: drag.y }], borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
           {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (
             <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
               <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />
@@ -325,10 +352,10 @@ export default function App() {
           ))}
         </Animated.View>
       )}
-      <Animated.View style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20 }}>
-      <Pressable onPress={() => { tap(); setFbMenu(!fbMenu); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>
+      <Animated.View {...fabPan.panHandlers} style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20, transform: drag.getTranslateTransform() }}>
+      <View pointerEvents="none" style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>
         <Ionicons name={fbMenu ? 'close' : 'chatbox-ellipses-outline'} size={20} color={t.accent} />
-      </Pressable>
+      </View>
       </Animated.View>
       <View style={[s.tabbar, { backgroundColor: t.card }]}>
         {TABS.map((x) => {
@@ -1095,6 +1122,10 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <Text style={{ color: t.sub, marginBottom: 8 }}>Light or dark</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}
+        </View>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          <Chip t={t} label="Reset bubble position" on={false} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} />
         </View>
         <Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
