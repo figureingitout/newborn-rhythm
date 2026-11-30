@@ -108,7 +108,7 @@ export default function Report({ t, familyId }: any) {
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 160 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Text style={[s.h1, { color: t.text }]}>Reports</Text>
       <View style={{ flexDirection: 'row' }}>
-        {(['day', 'week', 'month'] as Mode[]).map((m) => <Chip key={m} t={t} label={m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'} on={mode === m} onPress={() => { tap(); setMode(m); }} />)}
+        <View style={{ flex: 1, flexDirection: 'row', padding: 4, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.line, marginBottom: 10 }}>{(['day', 'week', 'month'] as Mode[]).map((m) => <Pressable key={m} onPress={() => { tap(); setMode(m); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, backgroundColor: mode === m ? t.accent : 'transparent' }}><Text style={{ color: mode === m ? '#fff' : t.text, fontFamily: F.heavy, fontSize: 16 }}>{m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'}</Text></Pressable>)}</View>
       </View>
       <Card t={t}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import { Alert, Animated, Appearance, AppState, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
@@ -37,7 +37,7 @@ const THEMES = {
   boy: { accent: '#5B9BE8', g1: '#DDEEFD', g2: '#D9F3E6' },
   neutral: { accent: '#8E86E8', g1: '#F1E6F7', g2: '#DFE6FB' },
 };
-type Prefs = { mode: Mode; unit: Unit };
+type Prefs = { mode: Mode; unit: Unit; appearance?: string };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
   useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; setP(p as Prefs); } }).catch(() => {}); }, []);
@@ -238,6 +238,7 @@ const TABS = [
 export default function App() {
   const { prefs, setPrefs } = usePrefs();
   const t = useTheme(prefs.mode);
+  useEffect(() => { try { Appearance.setColorScheme(prefs.appearance === "light" ? "light" : prefs.appearance === "dark" ? "dark" : null); } catch {} }, [prefs.appearance]);
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
   const [session, setSession] = useState<any>(null);
   const [ready, setReady] = useState(false);
@@ -245,6 +246,10 @@ export default function App() {
   const [baby, setBaby] = useState<any>(null);
   const [tab, setTab] = useState('Today');
   const [fbOpen, setFbOpen] = useState(false);
+  const [fbMenu, setFbMenu] = useState(false);
+  const [fbMode, setFbMode] = useState("ask");
+  const fabY = useRef(new Animated.Value(112)).current;
+  useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);
   const { cfg: feed, update: setFeed } = useFeedCfg();
   const { entries, load } = useLogs(familyId && baby ? familyId : null);
   const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
@@ -310,9 +315,21 @@ export default function App() {
         {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
         {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
       </View>
-      <Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>
-        <Ionicons name="chatbox-ellipses-outline" size={20} color={t.accent} />
+      {fbMenu && (
+        <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
+          {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (
+            <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
+              <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />
+              <Text style={{ color: t.accent, fontFamily: F.heavy, fontSize: 16 }}>{l}</Text>
+            </Pressable>
+          ))}
+        </Animated.View>
+      )}
+      <Animated.View style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20 }}>
+      <Pressable onPress={() => { tap(); setFbMenu(!fbMenu); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>
+        <Ionicons name={fbMenu ? 'close' : 'chatbox-ellipses-outline'} size={20} color={t.accent} />
       </Pressable>
+      </Animated.View>
       <View style={[s.tabbar, { backgroundColor: t.card }]}>
         {TABS.map((x) => {
           const on = tab === x.k;
@@ -324,7 +341,7 @@ export default function App() {
           );
         })}
       </View>
-      {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} entries={entries} baby={baby} reload={load} onClose={() => setFbOpen(false)} />}
+      {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} initial={fbMode} entries={entries} baby={baby} reload={load} onClose={() => setFbOpen(false)} />}
     </SafeAreaView>
   );
 }
@@ -1074,6 +1091,10 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <Text style={{ color: t.sub, marginBottom: 8 }}>Theme on this phone</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['girl', '🌸 Girl'], ['boy', '💙 Boy']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
+        </View>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Light or dark</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}
         </View>
         <Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

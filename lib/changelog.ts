@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.7', notes: ['Light or dark: Settings now has Auto (follows your iPhone, the default), Light and Dark.', 'The chat bubble stretches across into Ask and Feedback buttons when tapped, and moves up out of the way on Schedule and Reports.', 'Ask/Feedback, feedback types and Day/Week/Month use the same big switch style.'] },
   { v: '0.9.6', notes: ['Baby profile: tap the baby name (or the profile card) on Today to see weight, length and head size, add measurements, and save birth and health details.', 'Reports/Supplies and Schedule switches moved to the bottom, closer to your thumb. Schedule switch is now big too.'] },
   { v: '0.9.5', notes: ['Theme is now Girl or Boy only. Reports and Supplies switch at the top is bigger and easier to see.'] },
   { v: '0.9.4', notes: ['Ask now lives in the chat bubble, next to Feedback. The Ask card is gone from the Today screen.'] },

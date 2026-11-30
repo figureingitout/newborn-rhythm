@@ -14,7 +14,7 @@ export default function ScheduleTab(p: any) {
       <View style={{ flex: 1 }}>
         {v === 'cal' ? <Schedule {...p} /> : v === 'pat' ? <Patterns t={p.t} familyId={p.familyId} feed={p.feed} setFeed={p.setFeed} /> : <Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} />}
       </View>
-      <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 70, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
+      <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 16, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
         {TABS.map(([k, label, icon]) => {
           const on = v === k;
           return (

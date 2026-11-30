@@ -12,7 +12,7 @@ export default function ReportsTab({ t, familyId }: any) {
       <View style={{ flex: 1 }}>
         {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
       </View>
-      <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 70, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
+      <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 16, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
         {TABS.map(([k, label, icon]) => {
           const on = v === k;
           return (
