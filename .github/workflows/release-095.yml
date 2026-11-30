@@ -1,0 +1,80 @@
+name: Release 0.9.5 no Neutral theme, bigger Reports switch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-095.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-095
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.5 edits
+        run: |
+          cat > screens/ReportsTab.tsx <<'EOF'
+          import React, { useState } from 'react';
+          import { Pressable, Text, View } from 'react-native';
+          import { Ionicons } from '@expo/vector-icons';
+          import Report from './Report';
+          import Inventory from './Inventory';
+          import { F, tap } from '../lib/ui';
+          const TABS: [string, string, string][] = [['rep', 'Reports', 'bar-chart'], ['sup', 'Supplies', 'cube']];
+          export default function ReportsTab({ t, familyId }: any) {
+            const [v, setV] = useState('rep');
+            return (
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 12, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
+                  {TABS.map(([k, label, icon]) => {
+                    const on = v === k;
+                    return (
+                      <Pressable key={k} onPress={() => { tap(); setV(k); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 16, backgroundColor: on ? t.accent : 'transparent' }}>
+                        <Ionicons name={icon as any} size={20} color={on ? '#fff' : t.text} style={{ marginRight: 8 }} />
+                        <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.heavy, fontSize: 17 }}>{label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
+              </View>
+            );
+          }
+          EOF
+          cat > edit.py <<'PY'
+          import pathlib, re
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s, n = re.subn(r", \['neutral', '[^']*'\]", '', s)
+          assert n == 1, 'neutral chip'
+          s = swap(s, "if (v) setP({ mode: 'girl', unit: 'ml', ...JSON.parse(v) });", "if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; setP(p as Prefs); }")
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.4"', '"version": "0.9.5"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.5'" not in h, 'changelog'
+          note = "\n  { v: '0.9.5', notes: ['Theme is now Girl or Boy only. Reports and Supplies switch at the top is bigger and easier to see.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx screens/ReportsTab.tsx
+          git commit -m 'v0.9.5: Girl or Boy theme only, bigger Reports and Supplies switch'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.5
