@@ -40,7 +40,7 @@ const THEMES = {
 type Prefs = { mode: Mode; unit: Unit; appearance?: string; fab?: { x: number; y: number } | null };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
-  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; setP(p as Prefs); } }).catch(() => {}); }, []);
+  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; p.fab = null; setP(p as Prefs); } }).catch(() => {}); }, []);
   const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
   return { prefs, setPrefs };
 }
@@ -256,7 +256,22 @@ export default function App() {
   const setPrefsRef = useRef(setPrefs); setPrefsRef.current = setPrefs;
   const dg = useRef({ on: false, cancel: false, timer: null as any, bx: 0, by: 0, x: 0, y: 0 }).current;
   const clampFab = (x: number, y: number) => { const { width: W, height: H } = Dimensions.get('window'); return { x: Math.max(-(W - 14 - 46 - 8), Math.min(6, x)), y: Math.max(-(H - 112 - 46 - 90), Math.min(20, y)) }; };
-  const pinFab = () => { dg.on = false; const lift = (fabY as any).__getValue() - 112; setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y - lift } }); };
+  const homeLiftRef = useRef(0); homeLiftRef.current = tab === "Schedule" || tab === "Reports" ? 78 : 0;
+  const pinFab = () => {
+    dg.on = false;
+    const lift = (fabY as any).__getValue() - 112;
+    const pinned = !!prefsRef.current.fab;
+    const hy = pinned ? -homeLiftRef.current : 0;
+    if (Math.hypot(dg.x, dg.y - hy) < 80) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      Animated.spring(drag, { toValue: { x: 0, y: hy }, useNativeDriver: false, speed: 20, bounciness: 8 }).start(() => {
+        fabY.setValue(112 + homeLiftRef.current); drag.setValue({ x: 0, y: 0 });
+        setPrefsRef.current({ ...prefsRef.current, fab: null });
+      });
+      return;
+    }
+    setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y - lift } });
+  };
   const fabPan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
@@ -1122,7 +1137,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}
         </View>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere.</Text>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere. Drop it near its home spot and it snaps back. It also goes home when the app is closed.</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           <Chip t={t} label="Reset bubble position" on={false} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} />
         </View>

@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.11', notes: ['The chat bubble goes back to its home spot when the app is closed, and snaps home like a magnet when you drop it close by.'] },
   { v: '0.9.10', notes: ['The Community tab and the tips are hidden for now. Their code is kept so they can come back later.'] },
   { v: '0.9.9', notes: ['Removed the profile card from Today. Tap the baby name to open the profile.', 'Built-in AI is limited to 5 asks for people outside the family.'] },
   { v: '0.9.8', notes: ['Hold the chat bubble for a moment, then drag it anywhere. It remembers where you put it. Settings has Reset bubble position.'] },
