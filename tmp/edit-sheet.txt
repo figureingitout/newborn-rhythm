@@ -1,0 +1,156 @@
+      </ScrollView>
+    </Modal>
+  );
+}
+
+function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+  const [kind, setKind] = useState<Kind>('bottle');
+  const [at, setAt] = useState(new Date());
+  const [dur, setDur] = useState('');
+  const [amt, setAmt] = useState('');
+  const [note, setNote] = useState('');
+  const [feedType, setFeedType] = useState<string | null>(null);
+  const [sColor, setSColor] = useState<string | null>(null);
+  const [sCons, setSCons] = useState<string | null>(null);
+  const [sAmt, setSAmt] = useState<string | null>(null);
+  const [blood, setBlood] = useState(false);
+  const [peeAmt, setPeeAmt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    setKind(draft.kind); setAt(new Date(draft.at));
+    setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
+    setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
+    setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
+    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null);
+  }, [draft]);
+  if (!draft) return null;
+  const editing = !!draft.id;
+  const m = META[kind];
+  const switchUnit = (u: Unit) => {
+    if (u === unit) return;
+    const v = parseFloat(amt.replace(',', '.'));
+    setAmt(isNaN(v) ? '' : numText(toOz(v, unit), u));
+    onUnit(u);
+  };
+  const save = () => {
+    const d = parseInt(dur, 10);
+    const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
+    const v = parseFloat(amt.replace(',', '.'));
+    onSave({
+      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null,
+      oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null,
+      feedType: kind === 'bottle' ? feedType : null,
+      stoolColor: kind === 'poop' ? sColor : null, stoolConsist: kind === 'poop' ? sCons : null, stoolAmt: kind === 'poop' ? sAmt : null,
+      blood: kind === 'poop' ? blood : false, peeAmt: kind === 'pee' ? peeAmt : null,
+    });
+  };
+  const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
+  const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
+  const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8 };
+  const startsTimer = !editing && m.timed && !(parseInt(dur, 10) > 0);
+  const rowStyle = { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'center' as const };
+  return (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
+        <View style={{ backgroundColor: m.color, borderRadius: 28, padding: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFFFFFAA', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}><Text style={{ fontSize: 32 }}>{m.emoji}</Text></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.h1, { color: t.ink, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
+            <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
+          </View>
+        </View>
+
+        {draft.diaper && !editing && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk} onPress={() => setKind(dk)} />)}
+          </View>
+        )}
+
+        {draft.pick && !editing && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
+            {TILES.map((k) => <Chip key={k} t={t} label={`${META[k].emoji} ${META[k].label}`} on={kind === k} onPress={() => setKind(k)} />)}
+          </View>
+        )}
+
+        <Card t={t}>
+          <View style={rowStyle}>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
+            <DateField t={t} value={at} onChange={setAt} max={new Date()} />
+          </View>
+          <View style={[rowStyle, { marginTop: 10 }]}>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
+            <TimeField t={t} value={at} onChange={setAt} spinner />
+          </View>
+        </Card>
+
+        {kind === 'bottle' && (
+          <Card t={t}>
+            <Text style={sec}>What was in the bottle</Text>
+            <Opts t={t} items={FEED_TYPES} value={feedType} onChange={setFeedType} />
+          </Card>
+        )}
+
+        {(kind === 'bottle' || kind === 'pump') && (
+          <Card t={t}>
+            <Text style={sec}>How much</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <Chip t={t} label="ml" on={unit === 'ml'} onPress={() => switchUnit('ml')} />
+              <Chip t={t} label="oz" on={unit === 'oz'} onPress={() => switchUnit('oz')} />
+            </View>
+            <Input t={t} style={{ fontSize: 34, textAlign: 'center', fontFamily: F.heavy, paddingVertical: 18, backgroundColor: t.line }} placeholder={unit === 'ml' ? '0 ml' : '0 oz'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {quick.map((q) => <Chip key={q} t={t} label={`${q} ${unit}`} on={amt === String(q)} onPress={() => setAmt(String(q))} />)}
+            </View>
+          </Card>
+        )}
+
+        {kind === 'poop' && (
+          <View>
+            <Card t={t}>
+              <Text style={sec}>Color</Text>
+              <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />
+            </Card>
+            {warn ? (
+              <Card t={t} style={{ backgroundColor: PAL.peach, flexDirection: 'row' }}>
+                <Text style={{ marginRight: 8 }}>⚠️</Text>
+                <Text style={{ color: t.ink, flex: 1, lineHeight: 20 }}>{warn} This is for your records and is not a diagnosis.</Text>
+              </Card>
+            ) : null}
+            <Card t={t}>
+              <Text style={sec}>Consistency</Text>
+              <Opts t={t} items={STOOL_CONSIST} value={sCons} onChange={setSCons} />
+            </Card>
+            <Card t={t}>
+              <Text style={sec}>How much</Text>
+              <Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} />
+            </Card>
+            <Card t={t}>
+              <View style={rowStyle}>
+                <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Blood or mucus seen</Text>
+                <Switch value={blood} onValueChange={setBlood} trackColor={{ true: t.accent, false: t.line }} />
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {kind === 'pee' && (
+          <Card t={t}>
+            <Text style={sec}>How much</Text>
+            <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
+          </Card>
+        )}
+
+        {m.timed && (
+          <Card t={t}>
+            <Text style={sec}>How long</Text>
+            <Input t={t} style={{ backgroundColor: t.line, marginBottom: 0 }} placeholder={editing ? 'Minutes' : 'Minutes (leave empty to start a running timer)'} keyboardType="number-pad" value={dur} onChangeText={setDur} />
+          </Card>
+        )}
+
+        <Card t={t}>
+          <Text style={sec}>Note</Text>
+          <Input t={t} style={{ height: 90, textAlignVertical: 'top', backgroundColor: t.line, marginBottom: 0 }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
+        </Card>
+        <Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} />
+        <View style={{ height: 10 }} />
+        <Btn t={t} label="Cancel" soft onPress={onClose} />
