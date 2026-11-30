@@ -1,0 +1,57 @@
+name: Release 0.9.9 remove profile card from Today
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-099.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-099
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.9 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          assert s.count('profile and growth') == 1, 'card text'
+          start = s.index("<Pressable onPress={() => { tap(); setProfile(true); }}><Card")
+          tail = '</Card></Pressable>\n        '
+          end = s.index(tail, start) + len(tail)
+          block = s[start:end]
+          assert 'profile and growth' in block and block.count('\n') == 1 and len(block) < 700, 'block'
+          s = s[:start] + s[end:]
+          assert 'profile and growth' not in s and 'setProfile(true)' in s, 'name tap must remain'
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.8"', '"version": "0.9.9"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.9'" not in h, 'changelog'
+          note = "\n  { v: '0.9.9', notes: ['Removed the profile card from Today. Tap the baby name to open the profile.', 'Built-in AI is limited to 5 asks for people outside the family.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx
+          git commit -m 'v0.9.9: remove profile card from Today'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.9
