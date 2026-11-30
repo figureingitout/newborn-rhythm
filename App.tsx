@@ -19,7 +19,6 @@ import Ask from './screens/Ask';
 import Schedule from './screens/ScheduleTab';
 import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
-import AskEntry from './screens/AskEntry';
 import TipCard from './screens/TipCard';
 
 const VERSION: string = require('./app.json').expo.version;
@@ -324,7 +323,7 @@ export default function App() {
           );
         })}
       </View>
-      {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} onClose={() => setFbOpen(false)} />}
+      {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} entries={entries} baby={baby} reload={load} onClose={() => setFbOpen(false)} />}
     </SafeAreaView>
   );
 }
@@ -866,7 +865,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </Pulse>
         ))}
 
-        <AskEntry t={t} entries={entries} baby={baby} familyId={familyId} reload={reload} />
+        
 
         <Label t={t} hint="Information only">Right now</Label>
 
