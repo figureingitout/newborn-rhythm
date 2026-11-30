@@ -230,7 +230,7 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
-  { k: 'Community', on: 'people', off: 'people-outline' },
+  // Community tab is parked (hidden). To bring it back, add { k: 'Community', on: 'people', off: 'people-outline' } to this list.
   { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
   { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];

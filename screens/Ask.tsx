@@ -6,6 +6,7 @@ import { Btn, Card, Chip, Empty, F, Input, KB, s } from '../lib/ui';
 
 const ASKS = ['Where can I buy size 1 diapers?', 'How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
 const FEEDS = ['nurseL', 'nurseR', 'bottle'];
+const SHOW_TIPS = false; // tips are parked. Set to true to bring them back.
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 
 export default function Ask({ t, entries, baby, familyId, reload }: any) {
@@ -133,6 +134,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
         </Card>
       ) : null}
 
+      {SHOW_TIPS && (<>
       <View style={{ marginTop: 16 }}>
         <Btn t={t} soft label={all ? 'Hide all tips' : `Browse all tips (${tips.length})`} onPress={() => setAll(!all)} />
       </View>
@@ -144,6 +146,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
         </Card>
       ))}
       {tips.length === 0 && <Empty t={t} emoji="💡" title="No tips loaded" body="Check your connection and reopen this tab." />}
+      </>)}
       <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>General information only, not medical advice. AI can be wrong and is not a doctor. For fever in a baby under 3 months, trouble breathing, or any emergency, call your pediatrician or 911.</Text>
     </ScrollView>
   );
