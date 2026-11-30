@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
 import { Btn, Card, Chip, Empty, F, Input, KB, s } from '../lib/ui';
 
-const ASKS = ['How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
+const ASKS = ['Where can I buy size 1 diapers?', 'How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
 const FEEDS = ['nurseL', 'nurseR', 'bottle'];
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 
@@ -15,6 +15,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
   const [tips, setTips] = useState<any[]>([]);
   const [all, setAll] = useState(false);
   const [acts, setActs] = useState<any[]>([]);
+  const [shops, setShops] = useState<any[]>([]);
   useEffect(() => { supabase.from('tips').select('*').order('id').then(({ data }) => setTips(data ?? [])); }, []);
 
   const doy = Math.floor((Date.now() - +new Date(new Date().getFullYear(), 0, 0)) / 86400000);
@@ -22,7 +23,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
 
   const send = async () => {
     if (!q.trim()) return;
-    setBusy(true); setA(''); setActs([]);
+    setBusy(true); setA(''); setActs([]); setShops([]);
     const since = Date.now() - 86400000;
     const l = entries.filter((e: any) => +new Date(e.at) >= since);
     const lastFeed = entries.find((e: any) => FEEDS.includes(e.kind));
@@ -31,12 +32,17 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
     const summary = await buildSummary(age);
     let userKey: string | null = null, userProvider: string | null = null;
     try { userKey = await SecureStore.getItemAsync('ai_key'); userProvider = await SecureStore.getItemAsync('ai_provider'); } catch {}
-    const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, actions: true, nowLocal: new Date().toString(), logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
+    const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, actions: true, shop: true, nowLocal: new Date().toString(), logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
     let msg = data?.answer ?? data?.error ?? 'No answer.';
     if (error) { msg = 'The assistant is not available right now.'; try { const j = await (error as any).context.json(); if (j?.error) msg = j.error; } catch {} }
-    setBusy(false); setA(msg); setActs(Array.isArray(data?.actions) ? data.actions : []);
+    setBusy(false); setA(msg); const all: any[] = Array.isArray(data?.actions) ? data.actions : []; setActs(all.filter((x: any) => x.type !== "shop")); setShops(all.filter((x: any) => x.type === "shop"));
   };
 
+  const STORES: [string, string][] = [
+    ['Amazon', 'https://www.amazon.com/s?k='],
+    ['Walmart', 'https://www.walmart.com/search?q='],
+    ['Target', 'https://www.target.com/s?searchTerm='],
+  ];
   const ML = 29.5735;
   const label = (x: any) => {
     const when = x.minutes_ago > 0 ? `${x.minutes_ago} min ago` : 'now';
@@ -107,6 +113,15 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
       <Btn t={t} label={busy ? 'Thinking...' : 'Ask'} onPress={send} />
       {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text></Card> : null}
 
+      {shops.map((x, i) => (
+        <Card key={'shop' + i} t={t} style={{ marginTop: 12, borderLeftWidth: 6, borderLeftColor: t.accent }}>
+          <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 8 }}>{'Shop: ' + x.query}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {STORES.map(([name, base]) => <Chip key={name} t={t} label={name} on={false} onPress={() => Linking.openURL(base + encodeURIComponent(x.query))} />)}
+          </View>
+          <Text style={{ color: t.sub, fontSize: 12 }}>These open a search on the store website. Check size, count and price before you buy.</Text>
+        </Card>
+      ))}
       {acts.length ? (
         <Card t={t} style={{ marginTop: 12, borderLeftWidth: 6, borderLeftColor: t.accent }}>
           <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 8 }}>Log this?</Text>

@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.3', notes: ['Ask can now help you shop: ask where to buy diapers, wipes or formula and tap Amazon, Walmart or Target to open a search.'] },
   { v: '0.9.2', notes: ['Feeding patterns moved into the Schedule tab.', 'The last tab is now Settings again, with no More menu.'] },
   { v: '0.9.1', notes: ['Ask now sees your last 7 days of logs, so it can answer questions like when the last poop was, how much the baby ate today, or give a weekly summary.'] },
   { v: '0.9.0', notes: ['Ask can now log a bottle, pee or poop when you type it, for example: log a 90 ml bottle 20 minutes ago. You confirm before anything is saved.'] },
