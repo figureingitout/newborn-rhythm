@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../lib/supabase';
 import { Btn, F, Input, KB, tap } from '../lib/ui';
 import Ask from './Ask';
+import { timeLog } from '../lib/timeLog';
 const KINDS: [string, string, string][] = [['idea', 'Idea', 'bulb'], ['problem', 'Problem', 'alert-circle'], ['love', 'Love it', 'heart']];
 const MODES: [string, string, string][] = [['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']];
 const VERSION: string = require('../app.json').expo.version;
@@ -59,7 +60,7 @@ export default function FeedbackModal({ t, familyId, screen, onClose, entries, b
         const up = await supabase.storage.from('baby-photos').upload(path, bytes, { contentType: 'image/jpeg' });
         if (up.error) throw up.error;
       }
-      const { error } = await supabase.from('feedback').insert({ family_id: familyId, user_id: uid, author, kind, message: text, screen, app_version: VERSION, screenshot_path: path });
+      const { error } = await supabase.from('feedback').insert({ family_id: familyId, user_id: uid, author, kind, message: kind === 'problem' ? text + '\n\n[time log] ' + timeLog().join(' | ') : text, screen, app_version: VERSION, screenshot_path: path });
       if (error) throw error;
       tap();
       Alert.alert('Thank you', 'Your feedback was saved.');

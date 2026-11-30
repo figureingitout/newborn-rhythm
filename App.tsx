@@ -11,6 +11,7 @@ import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } fro
 import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import { DateField, TimeField } from './lib/pickers';
+import { logTime } from './lib/timeLog';
 import { CHANGELOG } from './lib/changelog';
 import { normalize, hoursFor } from './lib/feedingIntervals';
 import ReminderControls from './screens/ReminderControls';
@@ -641,7 +642,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   const [peeAmt, setPeeAmt] = useState<string | null>(null);
   useEffect(() => {
     if (!draft) return;
-    setKind(draft.kind); setAt(new Date(draft.at));
+    setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
     setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
     setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
@@ -658,6 +659,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   };
   const save = () => {
     const d = parseInt(dur, 10);
+    logTime('save at=' + at.toLocaleString());
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
     onSave({
@@ -699,11 +701,11 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
         <Card t={t}>
           <View style={rowStyle}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
-            <DateField t={t} value={at} onChange={setAt} max={new Date()} />
+            <DateField t={t} value={at} onChange={(d: Date) => { logTime('date picker ' + d.toLocaleString()); setAt((p: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), p.getHours(), p.getMinutes())); }} max={new Date()} />
           </View>
           <View style={[rowStyle, { marginTop: 10 }]}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
-            <TimeField t={t} value={at} onChange={setAt} spinner />
+            <TimeField t={t} value={at} onChange={(d: Date) => { logTime('time picker ' + d.toLocaleString()); setAt((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), d.getHours(), d.getMinutes())); }} spinner />
           </View>
         </Card>
 
