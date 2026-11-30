@@ -1,0 +1,60 @@
+name: Release 0.9.15 safer time pickers and problem log
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0915.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0915
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.15 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          pathlib.Path('lib/timeLog.ts').write_text("const log: string[] = [];\nexport const logTime = (s: string) => { log.push(new Date().toLocaleTimeString() + ' ' + s); if (log.length > 25) log.shift(); };\nexport const timeLog = () => log.slice();\n")
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, "import { DateField, TimeField } from './lib/pickers';", "import { DateField, TimeField } from './lib/pickers';\nimport { logTime } from './lib/timeLog';")
+          s = swap(s, 'setKind(draft.kind); setAt(new Date(draft.at));', "setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);")
+          s = swap(s, '<DateField t={t} value={at} onChange={setAt} max={new Date()} />', "<DateField t={t} value={at} onChange={(d: Date) => { logTime('date picker ' + d.toLocaleString()); setAt((p: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), p.getHours(), p.getMinutes())); }} max={new Date()} />")
+          s = swap(s, '<TimeField t={t} value={at} onChange={setAt} spinner />', "<TimeField t={t} value={at} onChange={(d: Date) => { logTime('time picker ' + d.toLocaleString()); setAt((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), d.getHours(), d.getMinutes())); }} spinner />")
+          s = swap(s, 'const end = m.timed && d > 0 ?', "logTime('save at=' + at.toLocaleString());\n    const end = m.timed && d > 0 ?")
+          a.write_text(s)
+          f = pathlib.Path('screens/FeedbackModal.tsx'); q = f.read_text()
+          q = swap(q, "import Ask from './Ask';", "import Ask from './Ask';\nimport { timeLog } from '../lib/timeLog';")
+          q = swap(q, 'message: text, screen,', "message: kind === 'problem' ? text + '\\n\\n[time log] ' + timeLog().join(' | ') : text, screen,")
+          f.write_text(q)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.14"', '"version": "0.9.15"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.15'" not in h, 'changelog'
+          note = "\n  { v: '0.9.15', notes: ['Date and time pickers now change only their own part of the time, to guard against the 6 PM bug.', 'Feedback marked Problem now includes a short log of recent time changes.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+          git rm -f --ignore-unmatch tmp/app-time-lines.txt tmp/edit-sheet.txt
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts lib/timeLog.ts App.tsx screens/FeedbackModal.tsx
+          git commit -m 'v0.9.15: safer time pickers and problem log'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.15
