@@ -1,4 +1,4 @@
-name: Release 0.9.7 expanding chat bubble and big switches
+name: Release 0.9.7 chat bubble, big switches, light and dark mode
 on:
   push:
     branches: [main]
@@ -133,32 +133,50 @@ jobs:
               assert s.count(old) == 1, 'Expected one match: ' + old
               return s.replace(old, new, 1)
           a = pathlib.Path('App.tsx'); s = a.read_text()
-          s = swap(s, 'const [fbOpen, setFbOpen] = useState(false);', 'const [fbOpen, setFbOpen] = useState(false);\n  const [fbMenu, setFbMenu] = useState(false);\n  const [fbMode, setFbMode] = useState("ask");')
-          s = swap(s, '<Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>', """{fbMenu && (
-        <View style={{ position: 'absolute', bottom: 112, left: 14, right: 68, height: 46, borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
-          {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (
-            <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26' , marginHorizontal: 2 }}>
-              <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />
-              <Text style={{ color: t.accent, fontFamily: F.heavy, fontSize: 16 }}>{l}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-      <Pressable onPress={() => { tap(); setFbMenu(!fbMenu); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>""")
+          s = swap(s, 'import { Alert, Animated, AppState,', 'import { Alert, Animated, Appearance, AppState,')
+          s = swap(s, 'type Prefs = { mode: Mode; unit: Unit };', 'type Prefs = { mode: Mode; unit: Unit; appearance?: string };')
+          s = swap(s, 'const t = useTheme(prefs.mode);', 'const t = useTheme(prefs.mode);\n  useEffect(() => { try { Appearance.setColorScheme(prefs.appearance === "light" ? "light" : prefs.appearance === "dark" ? "dark" : null); } catch {} }, [prefs.appearance]);')
+          s = swap(s, 'const [fbOpen, setFbOpen] = useState(false);', 'const [fbOpen, setFbOpen] = useState(false);\n  const [fbMenu, setFbMenu] = useState(false);\n  const [fbMode, setFbMode] = useState("ask");\n  const fabY = useRef(new Animated.Value(112)).current;\n  useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);')
+          menu = '\n'.join([
+            """{fbMenu && (""",
+            """        <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>""",
+            """          {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (""",
+            """            <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>""",
+            """              <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />""",
+            """              <Text style={{ color: t.accent, fontFamily: F.heavy, fontSize: 16 }}>{l}</Text>""",
+            """            </Pressable>""",
+            """          ))}""",
+            """        </Animated.View>""",
+            """      )}""",
+            """      <Animated.View style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20 }}>""",
+            """      <Pressable onPress={() => { tap(); setFbMenu(!fbMenu); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>""",
+          ])
+          s = swap(s, '<Pressable onPress={() => { tap(); openFeedback(); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line }]}>', menu)
+          s = swap(s, '<View style={[s.tabbar, { backgroundColor: t.card }]}>', '</Animated.View>\n      <View style={[s.tabbar, { backgroundColor: t.card }]}>')
           s = swap(s, '<Ionicons name="chatbox-ellipses-outline" size={20}', "<Ionicons name={fbMenu ? 'close' : 'chatbox-ellipses-outline'} size={20}")
           s = swap(s, 'screen={tab} entries={entries}', 'screen={tab} initial={fbMode} entries={entries}')
+          chips = '\n'.join([
+            """<Text style={{ color: t.sub, marginBottom: 8 }}>Light or dark</Text>""",
+            """        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>""",
+            """          {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}""",
+            """        </View>""",
+            """        """,
+          ])
+          s = swap(s, "<Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>", chips + "<Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>")
           a.write_text(s)
           r = pathlib.Path('screens/Report.tsx'); q = r.read_text()
           old = """{(['day', 'week', 'month'] as Mode[]).map((m) => <Chip key={m} t={t} label={m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'} on={mode === m} onPress={() => { tap(); setMode(m); }} />)}"""
           new = """<View style={{ flex: 1, flexDirection: 'row', padding: 4, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.line, marginBottom: 10 }}>{(['day', 'week', 'month'] as Mode[]).map((m) => <Pressable key={m} onPress={() => { tap(); setMode(m); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, backgroundColor: mode === m ? t.accent : 'transparent' }}><Text style={{ color: mode === m ? '#fff' : t.text, fontFamily: F.heavy, fontSize: 16 }}>{m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'}</Text></Pressable>)}</View>"""
           q = swap(q, old, new)
           r.write_text(q)
+          for f in ['screens/ReportsTab.tsx', 'screens/ScheduleTab.tsx']:
+              p = pathlib.Path(f); p.write_text(swap(p.read_text(), 'marginRight: 70', 'marginRight: 16'))
           jj = pathlib.Path('app.json'); y = jj.read_text()
           jj.write_text(swap(y, '"version": "0.9.6"', '"version": "0.9.7"'))
           c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
           header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
           assert h.count(header) == 1 and "v: '0.9.7'" not in h, 'changelog'
-          note = "\n  { v: '0.9.7', notes: ['The chat bubble now stretches across into Ask and Feedback buttons when you tap it. Ask/Feedback, feedback types and Day/Week/Month use the same big switch style.'] },"
+          note = "\n  { v: '0.9.7', notes: ['Light or dark: Settings now has Auto (follows your iPhone, the default), Light and Dark.', 'The chat bubble stretches across into Ask and Feedback buttons when tapped, and moves up out of the way on Schedule and Reports.', 'Ask/Feedback, feedback types and Day/Week/Month use the same big switch style.'] },"
           c.write_text(h.replace(header, header + note, 1))
           PY
           python3 edit.py
@@ -167,8 +185,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add app.json lib/changelog.ts App.tsx screens/FeedbackModal.tsx screens/Report.tsx
-          git commit -m 'v0.9.7: expanding chat bubble, big switches for Ask/Feedback and report ranges'
+          git add app.json lib/changelog.ts App.tsx screens/FeedbackModal.tsx screens/Report.tsx screens/ReportsTab.tsx screens/ScheduleTab.tsx
+          git commit -m 'v0.9.7: light/dark mode, moving chat bubble, big switches'
           git push origin HEAD:main
       - name: Start iOS build
         env:
