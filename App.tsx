@@ -12,6 +12,8 @@ import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import { DateField, TimeField } from './lib/pickers';
 import { logTime } from './lib/timeLog';
+import TimeStepper from './screens/TimeStepper';
+import FamilyCard, { NamePrompt } from './screens/Family';
 import { CHANGELOG } from './lib/changelog';
 import { normalize, hoursFor } from './lib/feedingIntervals';
 import ReminderControls from './screens/ReminderControls';
@@ -382,6 +384,7 @@ export default function App() {
           );
         })}
       </View>
+      <NamePrompt t={t} familyId={familyId} />
       {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} initial={fbMode} entries={entries} baby={baby} reload={load} onClose={() => setFbOpen(false)} />}
     </SafeAreaView>
   );
@@ -705,7 +708,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
           </View>
           <View style={[rowStyle, { marginTop: 10 }]}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
-            <TimeField t={t} value={at} onChange={(d: Date) => { logTime('time picker ' + d.toLocaleString()); setAt((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), d.getHours(), d.getMinutes())); }} spinner />
+            <TimeStepper t={t} value={at} onChange={setAt} />
           </View>
         </Card>
 
@@ -1147,6 +1150,9 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         </View>
         <Text style={{ color: t.sub }}>Daily totals always show in ounces, with ml next to them.</Text>
       </Card>
+
+      <Text style={[s.h2, { color: t.text }]}>Family</Text>
+      <FamilyCard t={t} familyId={familyId} />
 
       <Text style={[s.h2, { color: t.text }]}>Community name</Text>
       <Card t={t}>
