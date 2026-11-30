@@ -1,0 +1,62 @@
+13:import { DateField, TimeField } from './lib/pickers';
+55:type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
+94:const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
+97:const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+99:const isActive = (e: Draft) => META[e.kind].timed && !e.end && Date.now() - +new Date(e.at) < (e.kind === 'sleep' ? 18 : 4) * 3600000;
+107:  const d = new Date();
+108:  d.setHours(8, 0, 0, 0);
+113:  const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1);
+120:function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
+122:  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, feed_type: x.feedType ?? null } };
+123:  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, feed_type: 'breast_milk' } };
+124:  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
+125:  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
+126:  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
+127:  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
+134:    const since = new Date(Date.now() - 3 * 86400000).toISOString();
+142:    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, feedType: x.feed_type ?? null }));
+143:    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
+144:    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
+145:    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
+146:    out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+162:    const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
+167:      const d = new Date(+new Date(i.starts_at) - lead * 60000);
+199:    const hours = hoursFor(cfg, new Date(lastStart));
+200:    const when = new Date(+new Date(lastStart) + hours * 3600000);
+204:      const prep = new Date(+when - cfg.lead * 60000);
+223:          trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
+320:          trigger: dateTrigger(new Date(Date.now() + m * 60000)),
+577:  const sec = Math.max(0, Math.floor((Date.now() - +new Date(since)) / 1000));
+632:  const [at, setAt] = useState(new Date());
+644:    setKind(draft.kind); setAt(new Date(draft.at));
+661:    const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
+664:      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null,
+682:            <Text style={[s.h1, { color: t.ink, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
+683:            <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
+693:        {draft.pick && !editing && (
+702:            <DateField t={t} value={at} onChange={setAt} max={new Date()} />
+706:            <TimeField t={t} value={at} onChange={setAt} spinner />
+798:  const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
+801:  const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
+802:  const feedHours = lastFeed ? hoursFor(feed, new Date(lastFeed.at)) : feed.hours;
+803:  const nextAt = lastFeed ? +new Date(lastFeed.at) + feedHours * 3600000 : 0;
+806:  const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feedHours * 3600000) : 0;
+808:  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+809:  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+811:  const hr = new Date().getHours();
+813:  const ageDays = baby.birth_date ? Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date + 'T12:00:00')) / 86400000)) : null;
+840:    const d = new Date(e.at);
+848:    const end = new Date().toISOString();
+849:    const { error } = await supabase.from(e.table!).update({ ended_at: end }).eq('id', e.id!);
+855:    const now = new Date().toISOString();
+856:    for (const o of active.filter((e) => META[e.kind].grp === META[k].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
+866:    setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null });
+870:      const now = new Date().toISOString();
+871:      for (const o of active.filter((e) => META[e.kind].grp === META[d.kind].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
+901:            <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+938:              <Text style={{ color: overdue ? t.ink : t.text, fontFamily: F.bold, marginTop: 2, fontSize: 17 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
+969:              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+1074:  const [birth, setBirth] = useState<Date | null>(baby.birth_date ? new Date(baby.birth_date + 'T12:00:00') : null);
+1108:  const setHours = () => {
+1167:        <Btn t={t} soft label="Use these hours" onPress={setHours} />
+1192:          {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
