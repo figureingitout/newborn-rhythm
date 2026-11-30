@@ -249,28 +249,23 @@ export default function App() {
   const [fbMenu, setFbMenu] = useState(false);
   const [fbMode, setFbMode] = useState("ask");
   const fabY = useRef(new Animated.Value(112)).current;
-  useEffect(() => { Animated.spring(fabY, { toValue: prefs.fab ? 112 : tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab, !!prefs.fab]);
+  useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);
   const drag = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   useEffect(() => { drag.setValue(prefs.fab ? { x: prefs.fab.x, y: prefs.fab.y } : { x: 0, y: 0 }); }, [prefs.fab?.x, prefs.fab?.y]);
   const prefsRef = useRef(prefs); prefsRef.current = prefs;
   const setPrefsRef = useRef(setPrefs); setPrefsRef.current = setPrefs;
   const dg = useRef({ on: false, cancel: false, timer: null as any, bx: 0, by: 0, x: 0, y: 0 }).current;
-  const clampFab = (x: number, y: number) => { const { width: W, height: H } = Dimensions.get('window'); return { x: Math.max(-(W - 14 - 46 - 8), Math.min(6, x)), y: Math.max(-(H - 112 - 46 - 90), Math.min(20, y)) }; };
-  const homeLiftRef = useRef(0); homeLiftRef.current = tab === "Schedule" || tab === "Reports" ? 78 : 0;
+  const clampFab = (x: number, y: number) => { const { width: W, height: H } = Dimensions.get('window'); const b = (fabY as any).__getValue(); return { x: Math.max(-(W - 14 - 46 - 8), Math.min(6, x)), y: Math.max(-(H - b - 46 - 90), Math.min(b - 92, y)) }; };
   const pinFab = () => {
     dg.on = false;
-    const lift = (fabY as any).__getValue() - 112;
-    const pinned = !!prefsRef.current.fab;
-    const hy = pinned ? -homeLiftRef.current : 0;
-    if (Math.hypot(dg.x, dg.y - hy) < 80) {
+    if (Math.hypot(dg.x, dg.y) < 80) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      Animated.spring(drag, { toValue: { x: 0, y: hy }, useNativeDriver: false, speed: 20, bounciness: 8 }).start(() => {
-        fabY.setValue(112 + homeLiftRef.current); drag.setValue({ x: 0, y: 0 });
+      Animated.spring(drag, { toValue: { x: 0, y: 0 }, useNativeDriver: false, speed: 20, bounciness: 8 }).start(() => {
         setPrefsRef.current({ ...prefsRef.current, fab: null });
       });
       return;
     }
-    setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y - lift } });
+    setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y } });
   };
   const fabPan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -1137,7 +1132,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}
         </View>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere. Drop it near its home spot and it snaps back. It also goes home when the app is closed.</Text>
+        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere. Your spot moves along with the tabs. Drop it near its home spot and it snaps back. It also goes home when the app is closed.</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           <Chip t={t} label="Reset bubble position" on={false} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} />
         </View>

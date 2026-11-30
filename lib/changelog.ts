@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.12', notes: ['The chat bubble moves up and down with the tabs again, even after you move it. Your placement is kept relative to that.'] },
   { v: '0.9.11', notes: ['The chat bubble goes back to its home spot when the app is closed, and snaps home like a magnet when you drop it close by.'] },
   { v: '0.9.10', notes: ['The Community tab and the tips are hidden for now. Their code is kept so they can come back later.'] },
   { v: '0.9.9', notes: ['Removed the profile card from Today. Tap the baby name to open the profile.', 'Built-in AI is limited to 5 asks for people outside the family.'] },
