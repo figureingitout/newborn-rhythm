@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.5', notes: ['Theme is now Girl or Boy only. Reports and Supplies switch at the top is bigger and easier to see.'] },
   { v: '0.9.4', notes: ['Ask now lives in the chat bubble, next to Feedback. The Ask card is gone from the Today screen.'] },
   { v: '0.9.3', notes: ['Ask can now help you shop: ask where to buy diapers, wipes or formula and tap Amazon, Walmart or Target to open a search.'] },
   { v: '0.9.2', notes: ['Feeding patterns moved into the Schedule tab.', 'The last tab is now Settings again, with no More menu.'] },

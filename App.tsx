@@ -39,7 +39,7 @@ const THEMES = {
 type Prefs = { mode: Mode; unit: Unit };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
-  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) setP({ mode: 'girl', unit: 'ml', ...JSON.parse(v) }); }).catch(() => {}); }, []);
+  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; setP(p as Prefs); } }).catch(() => {}); }, []);
   const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
   return { prefs, setPrefs };
 }
@@ -1069,7 +1069,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       <Card t={t}>
         <Text style={{ color: t.sub, marginBottom: 8 }}>Theme on this phone</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {([['girl', '🌸 Girl'], ['boy', '💙 Boy'], ['neutral', '✨ Neutral']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
+          {([['girl', '🌸 Girl'], ['boy', '💙 Boy']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
         </View>
         <Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
