@@ -1,0 +1,74 @@
+name: Release 0.9.3 shopping links in Ask
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-093.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-093
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.3 edits
+        run: |
+          cat > /tmp/stores.txt <<'EOF'
+            const STORES: [string, string][] = [
+              ['Amazon', 'https://www.amazon.com/s?k='],
+              ['Walmart', 'https://www.walmart.com/search?q='],
+              ['Target', 'https://www.target.com/s?searchTerm='],
+            ];
+          EOF
+          cat > /tmp/shopui.txt <<'EOF'
+                {shops.map((x, i) => (
+                  <Card key={'shop' + i} t={t} style={{ marginTop: 12, borderLeftWidth: 6, borderLeftColor: t.accent }}>
+                    <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 8 }}>{'Shop: ' + x.query}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                      {STORES.map(([name, base]) => <Chip key={name} t={t} label={name} on={false} onPress={() => Linking.openURL(base + encodeURIComponent(x.query))} />)}
+                    </View>
+                    <Text style={{ color: t.sub, fontSize: 12 }}>These open a search on the store website. Check size, count and price before you buy.</Text>
+                  </Card>
+                ))}
+          EOF
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          k = pathlib.Path('screens/Ask.tsx'); q = k.read_text()
+          q = swap(q, 'const [acts, setActs] = useState<any[]>([]);', 'const [acts, setActs] = useState<any[]>([]);\n  const [shops, setShops] = useState<any[]>([]);')
+          q = swap(q, "setBusy(true); setA(''); setActs([]);", "setBusy(true); setA(''); setActs([]); setShops([]);")
+          q = swap(q, 'actions: true, nowLocal', 'actions: true, shop: true, nowLocal')
+          q = swap(q, 'setActs(Array.isArray(data?.actions) ? data.actions : []);', 'const all: any[] = Array.isArray(data?.actions) ? data.actions : []; setActs(all.filter((x: any) => x.type !== "shop")); setShops(all.filter((x: any) => x.type === "shop"));')
+          q = swap(q, '  const ML = 29.5735;\n', pathlib.Path('/tmp/stores.txt').read_text() + '  const ML = 29.5735;\n')
+          q = swap(q, '                {acts.length ? (', pathlib.Path('/tmp/shopui.txt').read_text() + '                {acts.length ? (')
+          q = swap(q, 'const ASKS = [', "const ASKS = ['Where can I buy size 1 diapers?', ")
+          k.write_text(q)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.2"', '"version": "0.9.3"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.3'" not in h, 'changelog'
+          note = "\n  { v: '0.9.3', notes: ['Ask can now help you shop: ask where to buy diapers, wipes or formula and tap Amazon, Walmart or Target to open a search.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts screens/Ask.tsx
+          git commit -m 'v0.9.3: Ask gives shopping search buttons'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.3
