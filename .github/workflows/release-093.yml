@@ -48,7 +48,7 @@ jobs:
           q = swap(q, 'actions: true, nowLocal', 'actions: true, shop: true, nowLocal')
           q = swap(q, 'setActs(Array.isArray(data?.actions) ? data.actions : []);', 'const all: any[] = Array.isArray(data?.actions) ? data.actions : []; setActs(all.filter((x: any) => x.type !== "shop")); setShops(all.filter((x: any) => x.type === "shop"));')
           q = swap(q, '  const ML = 29.5735;\n', pathlib.Path('/tmp/stores.txt').read_text() + '  const ML = 29.5735;\n')
-          q = swap(q, '                {acts.length ? (', pathlib.Path('/tmp/shopui.txt').read_text() + '                {acts.length ? (')
+          q = swap(q, '      {acts.length ? (', pathlib.Path('/tmp/shopui.txt').read_text() + '      {acts.length ? (')
           q = swap(q, 'const ASKS = [', "const ASKS = ['Where can I buy size 1 diapers?', ")
           k.write_text(q)
           jj = pathlib.Path('app.json'); y = jj.read_text()
