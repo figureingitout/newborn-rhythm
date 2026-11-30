@@ -1,0 +1,173 @@
+name: Release 0.9.16 time stepper and family list
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0916.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0916
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.16 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          pathlib.Path('screens/TimeStepper.tsx').write_text("""import React from 'react';
+          import { Pressable, Text, View } from 'react-native';
+          import { F, tap } from '../lib/ui';
+          import { logTime } from '../lib/timeLog';
+
+          const STEPS: [string, number][] = [['-1h', -60], ['-5m', -5], ['-1m', -1], ['+1m', 1], ['+5m', 5], ['+1h', 60]];
+
+          export default function TimeStepper({ t, value, onChange }: any) {
+            const v: Date = value instanceof Date && !isNaN(+value) ? value : new Date();
+            const move = (m: number) => {
+              tap();
+              logTime('step ' + m + 'min');
+              onChange((p: Date) => {
+                const n = new Date(+p + m * 60000);
+                n.setSeconds(0, 0);
+                return +n > Date.now() ? p : n;
+              });
+            };
+            const pm = v.getHours() >= 12;
+            const btn = { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14, marginLeft: 6, marginTop: 6, backgroundColor: t.line };
+            return (
+              <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 28 }}>{v.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {STEPS.map(([l, m]) => (
+                    <Pressable key={l} onPress={() => move(m)} style={btn}><Text style={{ color: t.text, fontFamily: F.bold }}>{l}</Text></Pressable>
+                  ))}
+                  <Pressable onPress={() => move(pm ? -720 : 720)} style={[btn, { backgroundColor: t.accent }]}><Text style={{ color: '#fff', fontFamily: F.bold }}>{pm ? 'PM > AM' : 'AM > PM'}</Text></Pressable>
+                </View>
+              </View>
+            );
+          }
+          """)
+          pathlib.Path('screens/Family.tsx').write_text("""import React, { useCallback, useEffect, useState } from 'react';
+          import { Alert, Modal, Text, View } from 'react-native';
+          import { supabase } from '../lib/supabase';
+          import { Btn, F, Input, tap } from '../lib/ui';
+
+          const needsName = (n?: string | null) => !n || !n.trim() || n.trim().toLowerCase() === 'parent';
+
+          async function saveName(familyId: string, name: string) {
+            const { data: u } = await supabase.auth.getUser();
+            const uid = u.user?.id;
+            if (!uid) throw new Error('Please sign in again.');
+            const { data, error } = await supabase.from('family_members').update({ display_name: name }).eq('family_id', familyId).eq('user_id', uid).select('user_id');
+            if (error) throw error;
+            if (!data || data.length === 0) throw new Error('Could not save your name.');
+          }
+
+          export function NamePrompt({ t, familyId }: any) {
+            const [show, setShow] = useState(false);
+            const [name, setName] = useState('');
+            const [busy, setBusy] = useState(false);
+            useEffect(() => {
+              let live = true;
+              (async () => {
+                const { data: u } = await supabase.auth.getUser();
+                const uid = u.user?.id;
+                if (!uid) return;
+                const { data } = await supabase.from('family_members').select('display_name').eq('family_id', familyId).eq('user_id', uid).limit(1);
+                if (live && data && data[0] && needsName(data[0].display_name)) setShow(true);
+              })().catch(() => {});
+              return () => { live = false; };
+            }, [familyId]);
+            const save = async () => {
+              const v = name.trim();
+              if (!v) return Alert.alert('Type your name first');
+              setBusy(true);
+              try { await saveName(familyId, v); tap(); setShow(false); } catch (e: any) { Alert.alert('Could not save', e?.message ?? 'Try again.'); }
+              setBusy(false);
+            };
+            if (!show) return null;
+            return (
+              <Modal visible transparent animationType="fade" onRequestClose={() => setShow(false)}>
+                <View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}>
+                  <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20 }}>
+                    <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 22, marginBottom: 6 }}>Who are you?</Text>
+                    <Text style={{ color: t.sub, marginBottom: 12 }}>Add your name so everyone in your family can see who is using the app.</Text>
+                    <Input t={t} placeholder="Your name" value={name} onChangeText={setName} maxLength={30} autoFocus />
+                    <Btn t={t} label={busy ? 'Saving...' : 'Save'} onPress={busy ? undefined : save} />
+                    <View style={{ height: 10 }} />
+                    <Btn t={t} soft label="Later" onPress={() => setShow(false)} />
+                  </View>
+                </View>
+              </Modal>
+            );
+          }
+
+          export default function FamilyCard({ t, familyId }: any) {
+            const [rows, setRows] = useState<any[]>([]);
+            const [me, setMe] = useState<string | null>(null);
+            const [name, setName] = useState('');
+            const load = useCallback(async () => {
+              const { data: u } = await supabase.auth.getUser();
+              setMe(u.user?.id ?? null);
+              const { data } = await supabase.from('family_members').select('user_id,display_name,role,created_at').eq('family_id', familyId).order('created_at');
+              setRows(data ?? []);
+            }, [familyId]);
+            useEffect(() => { load().catch(() => {}); }, [load]);
+            const save = async () => {
+              const v = name.trim();
+              if (!v) return Alert.alert('Type your name first');
+              try { await saveName(familyId, v); tap(); setName(''); await load(); Alert.alert('Saved'); } catch (e: any) { Alert.alert('Could not save', e?.message ?? 'Try again.'); }
+            };
+            return (
+              <View style={{ backgroundColor: t.card, borderRadius: 20, padding: 16, marginBottom: 14 }}>
+                <Text style={{ color: t.sub, marginBottom: 10 }}>Everyone using your family code. Each person sets their own name.</Text>
+                {rows.map((r) => (
+                  <View key={r.user_id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8 }}>
+                    <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>{needsName(r.display_name) ? 'Name not set yet' : r.display_name}{r.user_id === me ? ' (you)' : ''}</Text>
+                    <Text style={{ color: t.sub }}>{r.role ?? 'parent'}</Text>
+                  </View>
+                ))}
+                <Text style={{ color: t.sub, marginTop: 10, marginBottom: 6 }}>Your name</Text>
+                <Input t={t} placeholder="Type your name" value={name} onChangeText={setName} maxLength={30} />
+                <Btn t={t} soft label="Save my name" onPress={save} />
+              </View>
+            );
+          }
+          """)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, "import { logTime } from './lib/timeLog';", "import { logTime } from './lib/timeLog';\nimport TimeStepper from './screens/TimeStepper';\nimport FamilyCard, { NamePrompt } from './screens/Family';")
+          s = swap(s, "<TimeField t={t} value={at} onChange={(d: Date) => { logTime('time picker ' + d.toLocaleString()); setAt((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), d.getHours(), d.getMinutes())); }} spinner />", '<TimeStepper t={t} value={at} onChange={setAt} />')
+          s = swap(s, '<Text style={[s.h2, { color: t.text }]}>Community name</Text>', '<Text style={[s.h2, { color: t.text }]}>Family</Text>\n      <FamilyCard t={t} familyId={familyId} />\n\n      <Text style={[s.h2, { color: t.text }]}>Community name</Text>')
+          s = swap(s, '{fbOpen && <FeedbackModal', '<NamePrompt t={t} familyId={familyId} />\n      {fbOpen && <FeedbackModal')
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.15"', '"version": "0.9.16"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.16'" not in h, 'changelog'
+          note = "\n  { v: '0.9.16', notes: ['The time spinner is replaced by simple buttons (+/- hours and minutes, AM/PM) so the time stops jumping.', 'New Family section in Settings lists everyone using your family code.', 'Each person is asked for their name so the family can see who is who.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx screens/TimeStepper.tsx screens/Family.tsx
+          git commit -m 'v0.9.16: time stepper, family list and name prompt'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.16
