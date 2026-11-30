@@ -20,6 +20,7 @@ import Schedule from './screens/ScheduleTab';
 import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
+import BabyProfile from './screens/BabyProfile';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -303,7 +304,7 @@ export default function App() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
-        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
+        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
@@ -726,12 +727,13 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   );
 }
 
-function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setPrefs }: any) {
+function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setPrefs, onChange }: any) {
   const [modal, setModal] = useState<Draft | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [totalFeeds, setTotalFeeds] = useState(0);
   const [party, setParty] = useState(false);
   const [undo, setUndo] = useState<Draft | null>(null);
+  const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
   const base = { family_id: familyId, baby_id: baby.id };
   const active: Draft[] = entries.filter(isActive);
@@ -838,7 +840,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
-            <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text>
+            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
           </View>
         </View>
@@ -915,6 +917,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           })}
         </View>
 
+        <Pressable onPress={() => { tap(); setProfile(true); }}><Card t={t} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, marginBottom: 0 }}><Text style={{ fontSize: 22, marginRight: 10 }}>👶</Text><Text style={{ color: t.text, fontFamily: F.bold, flex: 1 }}>{baby.name}'s profile and growth</Text><Ionicons name="chevron-forward" size={20} color={t.sub} /></Card></Pressable>
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
         <Text style={[s.h2, { color: t.text }]}>Recent</Text>
         <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>
@@ -943,6 +946,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </View>
         ))}
         {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+        {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
         <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
       </ScrollView>
       {undo && (

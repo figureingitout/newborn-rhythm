@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.6', notes: ['Baby profile: tap the baby name (or the profile card) on Today to see weight, length and head size, add measurements, and save birth and health details.', 'Reports/Supplies and Schedule switches moved to the bottom, closer to your thumb. Schedule switch is now big too.'] },
   { v: '0.9.5', notes: ['Theme is now Girl or Boy only. Reports and Supplies switch at the top is bigger and easier to see.'] },
   { v: '0.9.4', notes: ['Ask now lives in the chat bubble, next to Feedback. The Ask card is gone from the Today screen.'] },
   { v: '0.9.3', notes: ['Ask can now help you shop: ask where to buy diapers, wipes or formula and tap Amazon, Walmart or Target to open a search.'] },

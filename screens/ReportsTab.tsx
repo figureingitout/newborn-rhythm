@@ -9,7 +9,10 @@ export default function ReportsTab({ t, familyId }: any) {
   const [v, setV] = useState('rep');
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 12, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
+      <View style={{ flex: 1 }}>
+        {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
+      </View>
+      <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 70, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
         {TABS.map(([k, label, icon]) => {
           const on = v === k;
           return (
@@ -20,7 +23,6 @@ export default function ReportsTab({ t, familyId }: any) {
           );
         })}
       </View>
-      {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
     </View>
   );
 }
