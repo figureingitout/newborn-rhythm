@@ -1,0 +1,72 @@
+name: Release 0.9.12 dragged bubble moves with tabs again
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0912.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0912
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.12 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, 'toValue: prefs.fab ? 112 : tab ===', 'toValue: tab ===')
+          s = swap(s, '}, [tab, !!prefs.fab]);', '}, [tab]);')
+          s = swap(s, "const { width: W, height: H } = Dimensions.get('window');", "const { width: W, height: H } = Dimensions.get('window'); const b = (fabY as any).__getValue();")
+          s = swap(s, 'y: Math.max(-(H - 112 - 46 - 90), Math.min(20, y))', 'y: Math.max(-(H - b - 46 - 90), Math.min(b - 92, y))')
+          i = s.index('const homeLiftRef = useRef(0);')
+          j = s.index('const fabPan = useRef(')
+          assert i < j and j - i < 1500, 'pinFab block'
+          block = '\n'.join([
+            """const pinFab = () => {""",
+            """    dg.on = false;""",
+            """    if (Math.hypot(dg.x, dg.y) < 80) {""",
+            """      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});""",
+            """      Animated.spring(drag, { toValue: { x: 0, y: 0 }, useNativeDriver: false, speed: 20, bounciness: 8 }).start(() => {""",
+            """        setPrefsRef.current({ ...prefsRef.current, fab: null });""",
+            """      });""",
+            """      return;""",
+            """    }""",
+            """    setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y } });""",
+            """  };""",
+            """  """,
+          ])
+          s = s[:i] + block + s[j:]
+          s = swap(s, 'Drop it near its home spot and it snaps back. It also goes home when the app is closed.', 'Your spot moves along with the tabs. Drop it near its home spot and it snaps back. It also goes home when the app is closed.')
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.11"', '"version": "0.9.12"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.12'" not in h, 'changelog'
+          note = "\n  { v: '0.9.12', notes: ['The chat bubble moves up and down with the tabs again, even after you move it. Your placement is kept relative to that.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx
+          git commit -m 'v0.9.12: dragged bubble moves with tabs again'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.12
