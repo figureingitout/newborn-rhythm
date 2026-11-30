@@ -44,8 +44,8 @@ function usePrefs() {
   const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
   return { prefs, setPrefs };
 }
-function useTheme(mode: Mode) {
-  const dark = useColorScheme() === 'dark';
+function useTheme(mode: Mode, appearance?: string) {
+  const sys = useColorScheme(); const dark = appearance === 'dark' ? true : appearance === 'light' ? false : sys === 'dark';
   const p = THEMES[mode] ?? THEMES.girl;
   return { dark, mode, accent: p.accent, g1: dark ? '#2A2234' : p.g1, g2: dark ? '#1D2030' : p.g2, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' };
 }
@@ -205,21 +205,21 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
       if (+prep > Date.now()) {
         await Notifications.scheduleNotificationAsync({
           identifier: 'next-feed-prep',
-          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.` },
+          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.`, sound: 'default' },
           trigger: dateTrigger(prep),
         });
       }
     }
     await Notifications.scheduleNotificationAsync({
       identifier: 'next-feed',
-      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
       trigger: dateTrigger(when),
     });
     if (cfg.alarm) {
       for (let i = 0; i < REPEAT_IDS.length; i++) {
         await Notifications.scheduleNotificationAsync({
           identifier: REPEAT_IDS[i],
-          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
           trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
         });
       }
@@ -227,6 +227,7 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
   } catch {}
 }
 
+const TAB_C: Record<string, string> = { Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
@@ -237,8 +238,8 @@ const TABS = [
 
 export default function App() {
   const { prefs, setPrefs } = usePrefs();
-  const t = useTheme(prefs.mode);
-  useEffect(() => { try { Appearance.setColorScheme(prefs.appearance === "light" ? "light" : prefs.appearance === "dark" ? "dark" : null); } catch {} }, [prefs.appearance]);
+  const t = useTheme(prefs.mode, prefs.appearance);
+  
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
   const [session, setSession] = useState<any>(null);
   const [ready, setReady] = useState(false);
@@ -315,13 +316,14 @@ export default function App() {
         await Notifications.cancelScheduledNotificationAsync('next-feed-snooze');
         await Notifications.scheduleNotificationAsync({
           identifier: 'next-feed-snooze',
-          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' } as any,
+          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
           trigger: dateTrigger(new Date(Date.now() + m * 60000)),
         });
       } catch {}
     });
     const app = AppState.addEventListener('change', (st) => { if (st === 'active') clearRepeats(); });
-    return () => { sub.remove(); app.remove(); };
+    const rec = Notifications.addNotificationReceivedListener(() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); });
+    return () => { sub.remove(); app.remove(); rec.remove(); };
   }, []);
 
   const loadFamily = useCallback(async () => {
@@ -346,6 +348,7 @@ export default function App() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={{ flex: 1 }}>
+        {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
         {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
         {tab === 'Community' && <Community t={t} />}
@@ -371,9 +374,9 @@ export default function App() {
         {TABS.map((x) => {
           const on = tab === x.k;
           return (
-            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: t.accent + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
-              <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? t.accent : t.sub} />
-              <Text style={{ color: on ? t.accent : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
+            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
+              <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
+              <Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
           );
         })}

@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.14', notes: ['Auto light/dark now follows your iPhone live.', 'More color: soft color behind the top of Schedule, Reports and Settings, a color for each tab icon, and colored edges on report cards.', 'Feeding alerts ask for the default sound and buzz when the app is open.'] },
   { v: '0.9.13', notes: ['Hold the Pump tile to start a timer, the same as Nurse. Tap the tile again to stop it and enter how much you pumped.'] },
   { v: '0.9.12', notes: ['The chat bubble moves up and down with the tabs again, even after you move it. Your placement is kept relative to that.'] },
   { v: '0.9.11', notes: ['The chat bubble goes back to its home spot when the app is closed, and snaps home like a magnet when you drop it close by.'] },

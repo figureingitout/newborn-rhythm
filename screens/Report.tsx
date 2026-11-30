@@ -6,6 +6,7 @@ import { Btn, Card, Chip, Empty, F, s, tap } from '../lib/ui';
 
 type Mode = 'day' | 'week' | 'month';
 const ML = 29.5735;
+const STAT_C: Record<string, string> = { '🍼': '#F8C8D4', '😴': '#C5D0F7', '💧': '#BFE0F5', '💩': '#E9D3BC', '🥛': '#FBD9C0', '🤱': '#D8C9F2' };
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const oz = (v: number) => `${r1(v)} oz (${Math.round(v * ML)} ml)`;
 const hrs = (h: number) => `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m`;
@@ -96,7 +97,7 @@ export default function Report({ t, familyId }: any) {
   ].filter(Boolean).join('\n') });
 
   const stat = (emoji: string, title: string, value: string, sub?: string) => (
-    <Card t={t} style={{ flex: 1, marginBottom: 0 }}>
+    <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: STAT_C[emoji] ?? t.accent }}>
       <Text style={{ fontSize: 22 }}>{emoji}</Text>
       <Text style={{ color: t.sub, fontSize: 12, marginTop: 4 }}>{title}</Text>
       <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 19, marginTop: 2 }}>{value}</Text>
