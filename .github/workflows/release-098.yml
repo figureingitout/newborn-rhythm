@@ -1,0 +1,94 @@
+name: Release 0.9.8 draggable chat bubble
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-098.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-098
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.8 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, 'appearance?: string }', 'appearance?: string; fab?: { x: number; y: number } | null }')
+          old_eff = 'useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);'
+          code = '\n'.join([
+            """useEffect(() => { Animated.spring(fabY, { toValue: prefs.fab ? 112 : tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab, !!prefs.fab]);""",
+            """  const drag = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;""",
+            """  useEffect(() => { drag.setValue(prefs.fab ? { x: prefs.fab.x, y: prefs.fab.y } : { x: 0, y: 0 }); }, [prefs.fab?.x, prefs.fab?.y]);""",
+            """  const prefsRef = useRef(prefs); prefsRef.current = prefs;""",
+            """  const setPrefsRef = useRef(setPrefs); setPrefsRef.current = setPrefs;""",
+            """  const dg = useRef({ on: false, cancel: false, timer: null as any, bx: 0, by: 0, x: 0, y: 0 }).current;""",
+            """  const clampFab = (x: number, y: number) => { const { width: W, height: H } = Dimensions.get('window'); return { x: Math.max(-(W - 14 - 46 - 8), Math.min(6, x)), y: Math.max(-(H - 112 - 46 - 90), Math.min(20, y)) }; };""",
+            """  const pinFab = () => { dg.on = false; const lift = (fabY as any).__getValue() - 112; setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y - lift } }); };""",
+            """  const fabPan = useRef(PanResponder.create({""",
+            """    onStartShouldSetPanResponder: () => true,""",
+            """    onPanResponderTerminationRequest: () => false,""",
+            """    onPanResponderGrant: () => {""",
+            """      dg.on = false; dg.cancel = false;""",
+            """      const cur = (drag as any).__getValue(); dg.bx = cur.x; dg.by = cur.y; dg.x = cur.x; dg.y = cur.y;""",
+            """      clearTimeout(dg.timer);""",
+            """      dg.timer = setTimeout(() => { dg.on = true; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); }, 350);""",
+            """    },""",
+            """    onPanResponderMove: (_e, g) => {""",
+            """      if (!dg.on) { if (Math.abs(g.dx) > 8 || Math.abs(g.dy) > 8) { clearTimeout(dg.timer); dg.cancel = true; } return; }""",
+            """      const c = clampFab(dg.bx + g.dx, dg.by + g.dy); dg.x = c.x; dg.y = c.y; drag.setValue(c);""",
+            """    },""",
+            """    onPanResponderRelease: () => {""",
+            """      clearTimeout(dg.timer);""",
+            """      if (dg.on) { pinFab(); return; }""",
+            """      if (!dg.cancel) { tap(); setFbMenu((v: boolean) => !v); }""",
+            """    },""",
+            """    onPanResponderTerminate: () => { clearTimeout(dg.timer); if (dg.on) pinFab(); },""",
+            """  })).current;""",
+          ])
+          s = swap(s, old_eff, code)
+          s = swap(s, """<Animated.View style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20 }}>""", """<Animated.View {...fabPan.panHandlers} style={{ position: 'absolute', right: 14, bottom: fabY, zIndex: 20, transform: drag.getTranslateTransform() }}>""")
+          s = swap(s, """<Pressable onPress={() => { tap(); setFbMenu(!fbMenu); }} style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>""", """<View pointerEvents="none" style={[s.fab, { backgroundColor: t.card, borderColor: t.line, position: 'relative', right: 0, bottom: 0 }]}>""")
+          s = swap(s, '</Pressable>\n      </Animated.View>', '</View>\n      </Animated.View>')
+          s = swap(s, 'left: 14, right: 68, height: 46, borderRadius: 23,', 'left: 14, right: 68, height: 46, transform: [{ translateY: drag.y }], borderRadius: 23,')
+          reset = '\n'.join([
+            """<Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere.</Text>""",
+            """        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>""",
+            """          <Chip t={t} label="Reset bubble position" on={false} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} />""",
+            """        </View>""",
+            """        """,
+          ])
+          s = swap(s, "<Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>", reset + "<Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>")
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.7"', '"version": "0.9.8"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.8'" not in h, 'changelog'
+          note = "\n  { v: '0.9.8', notes: ['Hold the chat bubble for a moment, then drag it anywhere. It remembers where you put it. Settings has Reset bubble position.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx
+          git commit -m 'v0.9.8: draggable chat bubble'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.8
