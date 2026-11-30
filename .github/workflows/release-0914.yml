@@ -1,0 +1,67 @@
+name: Release 0.9.14 light/dark fix, more color, feed alert sound
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0914.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0914
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.14 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, 'useEffect(() => { try { Appearance.setColorScheme(prefs.appearance === "light" ? "light" : prefs.appearance === "dark" ? "dark" : null); } catch {} }, [prefs.appearance]);', '')
+          s = swap(s, 'function useTheme(mode: Mode) {', 'function useTheme(mode: Mode, appearance?: string) {')
+          s = swap(s, "const dark = useColorScheme() === 'dark';", "const sys = useColorScheme(); const dark = appearance === 'dark' ? true : appearance === 'light' ? false : sys === 'dark';")
+          s = swap(s, 'const t = useTheme(prefs.mode);', 'const t = useTheme(prefs.mode, prefs.appearance);')
+          s = swap(s, 'const TABS = [', "const TAB_C: Record<string, string> = { Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };\nconst TABS = [")
+          s = swap(s, "on ? { backgroundColor: t.accent + '26' } : null]}", "on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]}")
+          s = swap(s, 'size={23} color={on ? t.accent : t.sub} />', 'size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />')
+          s = swap(s, '<Text style={{ color: on ? t.accent : t.sub, fontSize: 10,', '<Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10,')
+          s = swap(s, "{tab === 'Today' && <Today", "{tab !== 'Today' && <LinearGradient pointerEvents=\"none\" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}\n        {tab === 'Today' && <Today")
+          s = swap(s, 'Time to get ready.` },', "Time to get ready.`, sound: 'default' },")
+          old = "categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive' }"
+          assert s.count(old) == 3, 'feed notification count'
+          s = s.replace(old, "categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' }")
+          s = swap(s, 'return () => { sub.remove(); app.remove(); };', 'const rec = Notifications.addNotificationReceivedListener(() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); });\n    return () => { sub.remove(); app.remove(); rec.remove(); };')
+          a.write_text(s)
+          r = pathlib.Path('screens/Report.tsx'); q = r.read_text()
+          q = swap(q, 'const ML = 29.5735;', "const ML = 29.5735;\nconst STAT_C: Record<string, string> = { '\U0001F37C': '#F8C8D4', '\U0001F634': '#C5D0F7', '\U0001F4A7': '#BFE0F5', '\U0001F4A9': '#E9D3BC', '\U0001F95B': '#FBD9C0', '\U0001F931': '#D8C9F2' };")
+          q = swap(q, '<Card t={t} style={{ flex: 1, marginBottom: 0 }}>', '<Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: STAT_C[emoji] ?? t.accent }}>')
+          r.write_text(q)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.13"', '"version": "0.9.14"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.14'" not in h, 'changelog'
+          note = "\n  { v: '0.9.14', notes: ['Auto light/dark now follows your iPhone live.', 'More color: soft color behind the top of Schedule, Reports and Settings, a color for each tab icon, and colored edges on report cards.', 'Feeding alerts ask for the default sound and buzz when the app is open.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx screens/Report.tsx
+          git commit -m 'v0.9.14: light/dark fix, more color, feed alert sound'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.14
