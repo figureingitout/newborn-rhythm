@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.17', notes: ['The rolling time wheel is back and the time buttons are gone. The wheel now applies your pick a moment after you stop scrolling.', 'New bottle sheet: also log a pee or poop at the same time.'] },
   { v: '0.9.16', notes: ['The time spinner is replaced by simple buttons (+/- hours and minutes, AM/PM) so the time stops jumping.', 'New Family section in Settings lists everyone using your family code.', 'Each person is asked for their name so the family can see who is who.'] },
   { v: '0.9.15', notes: ['Date and time pickers now change only their own part of the time, to guard against the 6 PM bug.', 'Feedback marked Problem now includes a short log of recent time changes.'] },
   { v: '0.9.14', notes: ['Auto light/dark now follows your iPhone live.', 'More color: soft color behind the top of Schedule, Reports and Settings, a color for each tab icon, and colored edges on report cards.', 'Feeding alerts ask for the default sound and buzz when the app is open.'] },

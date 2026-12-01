@@ -12,7 +12,7 @@ import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
 import { DateField, TimeField } from './lib/pickers';
 import { logTime } from './lib/timeLog';
-import TimeStepper from './screens/TimeStepper';
+import TimeWheel from './screens/TimeWheel';
 import FamilyCard, { NamePrompt } from './screens/Family';
 import { CHANGELOG } from './lib/changelog';
 import { normalize, hoursFor } from './lib/feedingIntervals';
@@ -631,7 +631,7 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   );
 }
 
-function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>('bottle');
   const [at, setAt] = useState(new Date());
   const [dur, setDur] = useState('');
@@ -643,16 +643,27 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
   const [sAmt, setSAmt] = useState<string | null>(null);
   const [blood, setBlood] = useState(false);
   const [peeAmt, setPeeAmt] = useState<string | null>(null);
+  const [addPee, setAddPee] = useState(false);
+  const [addPoop, setAddPoop] = useState(false);
   useEffect(() => {
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
     setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
     setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
-    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null);
+    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false);
   }, [draft]);
   if (!draft) return null;
   const editing = !!draft.id;
+  const onSave = (x: Draft) => {
+    onSaveRaw(x);
+    if (!editing && x.kind === 'bottle') {
+      const more: Kind[] = [];
+      if (addPee) more.push('pee');
+      if (addPoop) more.push('poop');
+      more.forEach((k) => onSaveRaw({ kind: k, at: x.at, end: null, oz: null, notes: null }));
+    }
+  };
   const m = META[kind];
   const switchUnit = (u: Unit) => {
     if (u === unit) return;
@@ -708,9 +719,20 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave, onDelete }: { t: 
           </View>
           <View style={[rowStyle, { marginTop: 10 }]}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
-            <TimeStepper t={t} value={at} onChange={setAt} />
+            <TimeWheel t={t} value={at} onChange={setAt} />
           </View>
         </Card>
+
+        {kind === 'bottle' && !editing && (
+          <Card t={t}>
+            <Text style={sec}>Also log a diaper</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <Chip t={t} label={'\U0001F4A7 Pee'} on={addPee} onPress={() => setAddPee(!addPee)} />
+              <Chip t={t} label={'\U0001F4A9 Poop'} on={addPoop} onPress={() => setAddPoop(!addPoop)} />
+            </View>
+            <Text style={{ color: t.sub }}>Saved at the same time as the bottle. Add details later by editing it.</Text>
+          </Card>
+        )}
 
         {kind === 'bottle' && (
           <Card t={t}>
