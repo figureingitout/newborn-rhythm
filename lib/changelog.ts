@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.18', notes: ['New time wheel made inside the app, so it always opens on the right time (the iPhone wheel showed 6:00 PM).', 'Cleaner pee and poop buttons when logging a bottle.'] },
   { v: '0.9.17', notes: ['The rolling time wheel is back and the time buttons are gone. The wheel now applies your pick a moment after you stop scrolling.', 'New bottle sheet: also log a pee or poop at the same time.'] },
   { v: '0.9.16', notes: ['The time spinner is replaced by simple buttons (+/- hours and minutes, AM/PM) so the time stops jumping.', 'New Family section in Settings lists everyone using your family code.', 'Each person is asked for their name so the family can see who is who.'] },
   { v: '0.9.15', notes: ['Date and time pickers now change only their own part of the time, to guard against the 6 PM bug.', 'Feedback marked Problem now includes a short log of recent time changes.'] },

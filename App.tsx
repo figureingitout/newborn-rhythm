@@ -727,8 +727,8 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
           <Card t={t}>
             <Text style={sec}>Also log a diaper</Text>
             <View style={{ flexDirection: 'row' }}>
-              <Chip t={t} label={'\U0001F4A7 Pee'} on={addPee} onPress={() => setAddPee(!addPee)} />
-              <Chip t={t} label={'\U0001F4A9 Poop'} on={addPoop} onPress={() => setAddPoop(!addPoop)} />
+              <Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💧</Text><Text style={{ color: addPee ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Pee</Text></Pressable>
+              <Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💩</Text><Text style={{ color: addPoop ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Poop</Text></Pressable>
             </View>
             <Text style={{ color: t.sub }}>Saved at the same time as the bottle. Add details later by editing it.</Text>
           </Card>
