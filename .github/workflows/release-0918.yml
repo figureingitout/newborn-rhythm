@@ -1,0 +1,128 @@
+name: Release 0.9.18 own time wheel and diaper buttons
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0918.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0918
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.18 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          pathlib.Path('screens/TimeWheel.tsx').write_text("""import React, { useEffect, useRef, useState } from 'react';
+          import { ScrollView, Text, View } from 'react-native';
+          import { F } from '../lib/ui';
+          import { logTime } from '../lib/timeLog';
+
+          const ITEM = 40;
+          const ROWS = 5;
+          const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+          const MINS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+          const AMPM = ['AM', 'PM'];
+
+          function Col({ t, items, index, onPick, width }: any) {
+            const done = (y: number) => {
+              const i = Math.max(0, Math.min(items.length - 1, Math.round(y / ITEM)));
+              onPick(i);
+            };
+            return (
+              <ScrollView
+                style={{ width, height: ITEM * ROWS }}
+                contentOffset={{ x: 0, y: index * ITEM }}
+                showsVerticalScrollIndicator={false}
+                snapToInterval={ITEM}
+                decelerationRate="fast"
+                nestedScrollEnabled
+                onMomentumScrollEnd={(e) => done(e.nativeEvent.contentOffset.y)}
+                onScrollEndDrag={(e) => {
+                  const v = e.nativeEvent.velocity;
+                  if (!v || Math.abs(v.y) < 0.05) done(e.nativeEvent.contentOffset.y);
+                }}
+              >
+                <View style={{ height: ITEM * 2 }} />
+                {items.map((x: string, i: number) => (
+                  <View key={i} style={{ height: ITEM, justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 22 }}>{x}</Text>
+                  </View>
+                ))}
+                <View style={{ height: ITEM * 2 }} />
+              </ScrollView>
+            );
+          }
+
+          const pick = (d: Date) => ({ h: (d.getHours() % 12 || 12) - 1, m: d.getMinutes(), pm: d.getHours() >= 12 ? 1 : 0 });
+
+          export default function TimeWheel({ t, value, onChange }: any) {
+            const v: Date = value instanceof Date && !isNaN(+value) ? value : new Date();
+            const sel = useRef(pick(v));
+            const mine = useRef<number | null>(null);
+            const [key, setKey] = useState(0);
+            useEffect(() => {
+              if (mine.current !== null && mine.current === +v) return;
+              sel.current = pick(v);
+              setKey((k) => k + 1);
+            }, [+v]);
+            const push = (patch: any) => {
+              const n = { ...sel.current, ...patch };
+              sel.current = n;
+              const hh = ((n.h + 1) % 12) + (n.pm ? 12 : 0);
+              mine.current = +new Date(v.getFullYear(), v.getMonth(), v.getDate(), hh, n.m);
+              logTime('wheel ' + (n.h + 1) + ':' + n.m + (n.pm ? ' PM' : ' AM'));
+              onChange((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), hh, n.m));
+            };
+            return (
+              <View key={key} style={{ width: 220, height: ITEM * ROWS, alignItems: 'center' }}>
+                <View pointerEvents="none" style={{ position: 'absolute', top: ITEM * 2, left: 0, right: 0, height: ITEM, borderRadius: 12, backgroundColor: t.line }} />
+                <View style={{ flexDirection: 'row' }}>
+                  <Col t={t} items={HOURS} index={sel.current.h} width={70} onPick={(i: number) => push({ h: i })} />
+                  <Col t={t} items={MINS} index={sel.current.m} width={80} onPick={(i: number) => push({ m: i })} />
+                  <Col t={t} items={AMPM} index={sel.current.pm} width={70} onPick={(i: number) => push({ pm: i })} />
+                </View>
+              </View>
+            );
+          }
+          """)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          old_pee = "<Chip t={t} label={'\\U0001F4A7 Pee'} on={addPee} onPress={() => setAddPee(!addPee)} />"
+          new_pee = "<Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>\U0001F4A7</Text><Text style={{ color: addPee ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Pee</Text></Pressable>"
+          old_poop = "<Chip t={t} label={'\\U0001F4A9 Poop'} on={addPoop} onPress={() => setAddPoop(!addPoop)} />"
+          new_poop = "<Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>\U0001F4A9</Text><Text style={{ color: addPoop ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Poop</Text></Pressable>"
+          s = swap(s, old_pee, new_pee)
+          s = swap(s, old_poop, new_poop)
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.17"', '"version": "0.9.18"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.18'" not in h, 'changelog'
+          note = "\n  { v: '0.9.18', notes: ['New time wheel made inside the app, so it always opens on the right time (the iPhone wheel showed 6:00 PM).', 'Cleaner pee and poop buttons when logging a bottle.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx screens/TimeWheel.tsx
+          git commit -m 'v0.9.18: own time wheel and diaper buttons'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.18
