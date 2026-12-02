@@ -77,7 +77,7 @@ const LBL: Record<string, string> = { yellow: 'Yellow', green: 'Green', brown: '
 const extra = (e: Draft) => {
   const p: (string | null | undefined | false)[] = [];
   if (e.kind === 'bottle') p.push(e.feedType && LBL[e.feedType]);
-  if (e.kind === 'poop') { p.push(e.stoolColor && LBL[e.stoolColor]); p.push(e.stoolConsist && LBL[e.stoolConsist]); p.push(e.stoolAmt && LBL[e.stoolAmt]); p.push(e.blood ? 'blood/mucus' : null); }
+  if (e.kind === 'poop') { p.push(e.stoolColor && e.stoolColor.split(',').map((c) => LBL[c] ?? c).join(' + ')); p.push(e.stoolConsist && LBL[e.stoolConsist]); p.push(e.stoolAmt && LBL[e.stoolAmt]); p.push(e.blood ? 'blood/mucus' : null); }
   if (e.kind === 'pee') p.push(e.peeAmt && LBL[e.peeAmt]);
   return p.filter(Boolean).join(' · ');
 };
@@ -645,18 +645,20 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
   const [peeAmt, setPeeAmt] = useState<string | null>(null);
   const [addPee, setAddPee] = useState(false);
   const [addPoop, setAddPoop] = useState(false);
+  const [both, setBoth] = useState(false);
   useEffect(() => {
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
     setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
     setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
-    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false);
+    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
   }, [draft]);
   if (!draft) return null;
   const editing = !!draft.id;
   const onSave = (x: Draft) => {
     onSaveRaw(x);
+    if (!editing && both && x.kind === 'poop') onSaveRaw({ kind: 'pee', at: x.at, end: null, oz: null, notes: null, peeAmt });
     if (!editing && x.kind === 'bottle') {
       const more: Kind[] = [];
       if (addPee) more.push('pee');
@@ -685,7 +687,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
     });
   };
   const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
-  const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
+  const warn = kind === 'poop' && sColor ? (sColor.split(',').map((c) => COLOR_NOTES[c]).filter(Boolean)[0] ?? null) : null;
   const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8 };
   const startsTimer = !editing && m.timed && !(parseInt(dur, 10) > 0);
   const rowStyle = { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'center' as const };
@@ -702,7 +704,8 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
 
         {draft.diaper && !editing && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
-            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk} onPress={() => setKind(dk)} />)}
+            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk && !both} onPress={() => { setKind(dk); setBoth(false); }} />)}
+            <Chip t={t} label={'💧💩 Both'} on={both} onPress={() => { setKind('poop'); setBoth(true); }} />
           </View>
         )}
 
@@ -759,7 +762,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
           <View>
             <Card t={t}>
               <Text style={sec}>Color</Text>
-              <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{STOOL_COLORS.map(([k, l]) => { const on = (sColor ?? '').split(',').includes(k); return <Chip key={k} t={t} label={l} on={on} onPress={() => { const cur = (sColor ?? '').split(',').filter(Boolean); const nx = on ? cur.filter((c) => c !== k) : [...cur, k]; setSColor(nx.length ? nx.join(',') : null); }} />; })}</View>
             </Card>
             {warn ? (
               <Card t={t} style={{ backgroundColor: PAL.peach, flexDirection: 'row' }}>
@@ -784,7 +787,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
           </View>
         )}
 
-        {kind === 'pee' && (
+        {(kind === 'pee' || both) && (
           <Card t={t}>
             <Text style={sec}>How much</Text>
             <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
