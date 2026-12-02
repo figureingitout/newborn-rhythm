@@ -12,16 +12,43 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Extract Settings
+      - name: Check anchors
         run: |
           mkdir -p tmp
-          n=$(grep -n 'function Settings' App.tsx | head -1 | cut -d: -f1)
-          sed -n "${n},$((n+110))p" App.tsx > tmp/settings.txt
-          wc -l tmp/settings.txt
+          cat > chk.py <<'PY'
+          import pathlib
+          s = pathlib.Path('App.tsx').read_text()
+          anchors = [
+            "const [addPoop, setAddPoop] = useState(false);",
+            'setAddPee(false); setAddPoop(false);',
+            "if (!editing && x.kind === 'bottle') {",
+            "{(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk} onPress={() => setKind(dk)} />)}",
+            "{kind === 'pee' && (",
+            '<Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} />',
+            "const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;",
+            'p.push(e.stoolColor && LBL[e.stoolColor]);',
+          ]
+          toks = ['addPoop', 'setAddPee', "x.kind === 'bottle'", 'setKind(dk)', "kind === 'pee'", 'STOOL_COLORS', 'COLOR_NOTES[', 'stoolColor && LBL']
+          out = []
+          lines = s.split('\n')
+          for a, tk in zip(anchors, toks):
+              n = s.count(a)
+              out.append('COUNT %d :: %s' % (n, a[:70]))
+              if n != 1:
+                  for i, ln in enumerate(lines, 1):
+                      if tk in ln:
+                          out.append('  L%d: %s' % (i, ln.strip()[:300]))
+          out.append('app.json 0.9.18 count: %d' % pathlib.Path('app.json').read_text().count('"version": "0.9.18"'))
+          h = pathlib.Path('lib/changelog.ts').read_text()
+          out.append('changelog header count: %d' % h.count('export const CHANGELOG: { v: string; notes: string[] }[] = ['))
+          pathlib.Path('tmp/anchors.txt').write_text('\n'.join(out) + '\n')
+          PY
+          python3 chk.py
+          rm chk.py
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add tmp/settings.txt
-          git commit -m 'Extract Settings for family list' || exit 0
+          git add tmp/anchors.txt
+          git commit -m 'Check 0.9.19 anchors' || exit 0
           git push origin HEAD:main
