@@ -1,0 +1,21 @@
+COUNT 1 :: const [addPoop, setAddPoop] = useState(false);
+COUNT 1 :: setAddPee(false); setAddPoop(false);
+COUNT 1 :: if (!editing && x.kind === 'bottle') {
+COUNT 0 :: {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`
+  L707: {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk && !both} onPress={() => { setKind(dk); setBoth(false); }} />)}
+COUNT 0 :: {kind === 'pee' && (
+  L81: if (e.kind === 'pee') p.push(e.peeAmt && LBL[e.peeAmt]);
+  L127: if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
+  L146: (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.
+  L686: blood: kind === 'poop' ? blood : false, peeAmt: kind === 'pee' ? peeAmt : null,
+  L790: {(kind === 'pee' || both) && (
+  L830: const lastDiaper = entries.find((e: Draft) => e.kind === 'pee' || e.kind === 'poop');
+  L1007: <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
+COUNT 0 :: <Opts t={t} items={STOOL_COLORS} value={sColor} onChange={setSColor} /
+  L71: const STOOL_COLORS: [string, string][] = [['yellow', 'Yellow'], ['green', 'Green'], ['brown', 'Brown'], ['black', 'Black'], ['red', 'Red'], ['white', 'White / gray']];
+  L765: <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{STOOL_COLORS.map(([k, l]) => { const on = (sColor ?? '').split(',').includes(k); return <Chip key={k} t={t} label={l} on={on} onPress={() => { const cur = (sColor ?? '').split(',').filter(Boolean); const nx = on ? cur.filter((c) => c !== k) :
+COUNT 0 :: const warn = kind === 'poop' && sColor ? COLOR_NOTES[sColor] : null;
+  L690: const warn = kind === 'poop' && sColor ? (sColor.split(',').map((c) => COLOR_NOTES[c]).filter(Boolean)[0] ?? null) : null;
+COUNT 0 :: p.push(e.stoolColor && LBL[e.stoolColor]);
+app.json 0.9.18 count: 0
+changelog header count: 1
