@@ -1,0 +1,18 @@
+App.tsx(158,13): error TS2339: Property 'granted' does not exist on type 'NotificationPermissionsStatus'.
+App.tsx(159,15): error TS2339: Property 'granted' does not exist on type 'NotificationPermissionsStatus'.
+tsc finished
+
+added 682 packages, and audited 683 packages in 23s
+
+64 packages are looking for funding
+  run `npm fund` for details
+
+9 vulnerabilities (6 moderate, 3 high)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
