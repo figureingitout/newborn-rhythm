@@ -15,13 +15,19 @@ jobs:
       - name: Extract
         run: |
           mkdir -p tmp
-          grep -n -i -E 'late|overdue|due for|Overdue' App.tsx | cut -c1-400 > tmp/regions.txt
-          echo '=====' >> tmp/regions.txt
-          sed -n '670,840p' App.tsx >> tmp/regions.txt
+          grep -n -E 'addPee|addPoop|onSaveRaw|setBoth|setKind|useState\(draft|function EntrySheet|function Entry' App.tsx | cut -c1-300 > tmp/regions2.txt
+          echo '=====HEADER' >> tmp/regions2.txt
+          grep -n -E 'baby\.name|baby\?\.name|photoUri|PhotoControls|Avatar' App.tsx | cut -c1-300 >> tmp/regions2.txt
+          echo '=====PACKAGE' >> tmp/regions2.txt
+          cat package.json >> tmp/regions2.txt
+          echo '=====APPJSON' >> tmp/regions2.txt
+          cat app.json >> tmp/regions2.txt
+          echo '=====SAVEFLOW' >> tmp/regions2.txt
+          sed -n '600,669p' App.tsx | cut -c1-500 >> tmp/regions2.txt
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f tmp/regions.txt
-          git commit -m 'Extract regions' || exit 0
+          git add -f tmp/regions2.txt
+          git commit -m 'Extract regions 2' || exit 0
           git push origin HEAD:main
