@@ -1,27 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { F } from '../lib/ui';
 import { logTime } from '../lib/timeLog';
 
-const ITEM = 40;
+const ITEM = 44;
 const ROWS = 5;
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 const AMPM = ['AM', 'PM'];
 
-function Col({ t, items, index, onPick, width }: any) {
-  const done = (y: number) => {
-    const i = Math.max(0, Math.min(items.length - 1, Math.round(y / ITEM)));
+function Col({ t, items, index, onPick, width, align }: any) {
+  const y = useRef(new Animated.Value(index * ITEM)).current;
+  const last = useRef(index);
+  const done = (v: number) => {
+    const i = Math.max(0, Math.min(items.length - 1, Math.round(v / ITEM)));
     onPick(i);
   };
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y } } }], {
+    useNativeDriver: true,
+    listener: (e: any) => {
+      const i = Math.round(e.nativeEvent.contentOffset.y / ITEM);
+      if (i !== last.current && i >= 0 && i < items.length) {
+        last.current = i;
+        Haptics.selectionAsync().catch(() => {});
+      }
+    },
+  });
   return (
-    <ScrollView
+    <Animated.ScrollView
       style={{ width, height: ITEM * ROWS }}
       contentOffset={{ x: 0, y: index * ITEM }}
       showsVerticalScrollIndicator={false}
       snapToInterval={ITEM}
       decelerationRate="fast"
       nestedScrollEnabled
+      scrollEventThrottle={16}
+      onScroll={onScroll}
       onMomentumScrollEnd={(e) => done(e.nativeEvent.contentOffset.y)}
       onScrollEndDrag={(e) => {
         const v = e.nativeEvent.velocity;
@@ -29,13 +44,19 @@ function Col({ t, items, index, onPick, width }: any) {
       }}
     >
       <View style={{ height: ITEM * 2 }} />
-      {items.map((x: string, i: number) => (
-        <View key={i} style={{ height: ITEM, justifyContent: 'center', alignItems: 'center' }}>
-          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 22 }}>{x}</Text>
-        </View>
-      ))}
+      {items.map((x: string, i: number) => {
+        const c = i * ITEM;
+        const range = [c - ITEM * 2, c - ITEM, c, c + ITEM, c + ITEM * 2];
+        const opacity = y.interpolate({ inputRange: range, outputRange: [0.12, 0.4, 1, 0.4, 0.12], extrapolate: 'clamp' });
+        const scale = y.interpolate({ inputRange: range, outputRange: [0.78, 0.9, 1, 0.9, 0.78], extrapolate: 'clamp' });
+        return (
+          <Animated.View key={i} style={{ height: ITEM, justifyContent: 'center', alignItems: align, paddingHorizontal: 12, opacity, transform: [{ scale }] }}>
+            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 27 }}>{x}</Text>
+          </Animated.View>
+        );
+      })}
       <View style={{ height: ITEM * 2 }} />
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 
@@ -60,12 +81,13 @@ export default function TimeWheel({ t, value, onChange }: any) {
     onChange((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), hh, n.m));
   };
   return (
-    <View key={key} style={{ width: 220, height: ITEM * ROWS, alignItems: 'center' }}>
-      <View pointerEvents="none" style={{ position: 'absolute', top: ITEM * 2, left: 0, right: 0, height: ITEM, borderRadius: 12, backgroundColor: t.line }} />
-      <View style={{ flexDirection: 'row' }}>
-        <Col t={t} items={HOURS} index={sel.current.h} width={70} onPick={(i: number) => push({ h: i })} />
-        <Col t={t} items={MINS} index={sel.current.m} width={80} onPick={(i: number) => push({ m: i })} />
-        <Col t={t} items={AMPM} index={sel.current.pm} width={70} onPick={(i: number) => push({ pm: i })} />
+    <View key={key} style={{ width: 256, height: ITEM * ROWS, alignItems: 'center', alignSelf: 'center' }}>
+      <View pointerEvents="none" style={{ position: 'absolute', top: ITEM * 2, left: 6, right: 6, height: ITEM, borderRadius: 14, backgroundColor: t.accent + '1F', borderWidth: 1, borderColor: t.accent + '40' }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Col t={t} items={HOURS} index={sel.current.h} width={84} align="flex-end" onPick={(i: number) => push({ h: i })} />
+        <Text style={{ width: 14, textAlign: 'center', color: t.text, fontFamily: F.heavy, fontSize: 27, marginTop: -2 }}>:</Text>
+        <Col t={t} items={MINS} index={sel.current.m} width={84} align="flex-start" onPick={(i: number) => push({ m: i })} />
+        <Col t={t} items={AMPM} index={sel.current.pm} width={74} align="center" onPick={(i: number) => push({ pm: i })} />
       </View>
     </View>
   );
