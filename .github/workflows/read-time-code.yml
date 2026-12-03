@@ -15,13 +15,13 @@ jobs:
       - name: Extract
         run: |
           mkdir -p tmp
-          sed -n '918,945p' App.tsx > tmp/regions3.txt
-          echo '=====IMPORTS' >> tmp/regions3.txt
-          sed -n '1,8p' App.tsx >> tmp/regions3.txt
+          grep -rn -E 'setHours\(|dayStart|startOfDay|DAY_START|dayHour|rollover|Rollover' App.tsx lib screens | cut -c1-400 > tmp/regions4.txt
+          echo '=====TOTALS' >> tmp/regions4.txt
+          grep -n -E 'Daily total|daily total|Totals|totals|Today so far|todayEntries|isToday|sameDay' App.tsx | cut -c1-400 >> tmp/regions4.txt
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f tmp/regions3.txt
-          git commit -m 'Extract regions 3' || exit 0
+          git add -f tmp/regions4.txt
+          git commit -m 'Extract regions 4' || exit 0
           git push origin HEAD:main
