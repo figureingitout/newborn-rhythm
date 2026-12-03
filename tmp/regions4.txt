@@ -1,0 +1,12 @@
+App.tsx:110:const dayStart8 = () => {
+App.tsx:112:  d.setHours(8, 0, 0, 0);
+App.tsx:828:  const dayStart = Date.now() - 86400000;
+App.tsx:829:  const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
+App.tsx:832:  const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
+App.tsx:838:  const since8 = dayStart8();
+screens/Report.tsx:13:const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+screens/Report.tsx:17:  const a = startOfDay(anchor);
+screens/Report.tsx:61:  const dayIdx = (iso: string) => Math.floor((+startOfDay(new Date(iso)) - +start) / 86400000);
+screens/Ask.tsx:87:      const s8 = new Date(); s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);
+=====TOTALS
+1178:        <Text style={{ color: t.sub }}>Daily totals always show in ounces, with ml next to them.</Text>
