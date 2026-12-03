@@ -1,0 +1,61 @@
+name: Release 0.9.20 clearer Both and tap overdue notice
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0920.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0920
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.20 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old
+              return s.replace(old, new, 1)
+          def opt(s, old, new):
+              if s.count(old) != 1:
+                  print('SKIPPED optional edit: ' + old[:60])
+                  return s
+              return s.replace(old, new, 1)
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, "const Card = ({ t, children, style }: any) => <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>;", "const Card = ({ t, children, style, onPress }: any) => (onPress ? <Pressable onPress={onPress} style={[s.card, { backgroundColor: t.card }, style]}>{children}</Pressable> : <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>);")
+          s = swap(s, "<Card t={t} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue", "<Card t={t} onPress={overdue ? () => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, pick: true }); } : undefined} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue")
+          s = swap(s, "{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>", "{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>{both && !editing ? <Text style={{ color: t.ink, fontFamily: F.bold, marginTop: 2 }}>Saves 2 entries: 1 pee + 1 poop</Text> : null}")
+          s = opt(s, "<Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next reminder ({feedHours}h from the feed start)</Text>", "<Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>{overdue ? 'Tap to log a feed' : `Next reminder (${feedHours}h from the feed start)`}</Text>")
+          s = opt(s, "<Text style={sec}>Color</Text>", "<Text style={sec}>{both ? '\\U0001F4A9 Poop: color' : 'Color'}</Text>")
+          s = opt(s, "{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}", "{editing ? 'Edit details' : both ? 'Pee + Poop' : draft.pick ? 'New entry' : m.label}")
+          s = opt(s, "{(kind === 'pee' || both) && (\n          <Card t={t}>\n            <Text style={sec}>How much</Text>", "{(kind === 'pee' || both) && (\n          <Card t={t}>\n            <Text style={sec}>{both ? '\\U0001F4A7 Pee: how much' : 'How much'}</Text>")
+          a.write_text(s)
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.19"', '"version": "0.9.20"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.20'" not in h, 'changelog'
+          note = "\n  { v: '0.9.20', notes: ['Time wheel: cleaner, more polished look.', 'Both diaper: clearer labels so it is obvious a pee and a poop are saved.', 'Tap the overdue feeding notice to log a feed.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.json lib/changelog.ts App.tsx
+          git commit -m 'v0.9.20: clearer Both, tap overdue notice to log, polished time wheel'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.20
