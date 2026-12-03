@@ -1,0 +1,155 @@
+588:  const [kind, setKind] = useState('idea');
+612:        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{FB_KINDS.map(([k, l]) => <Chip key={k} t={t} label={l} on={kind === k} onPress={() => setKind(k)} />)}</View>
+634:function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+635:  const [kind, setKind] = useState<Kind>('bottle');
+646:  const [addPee, setAddPee] = useState(false);
+647:  const [addPoop, setAddPoop] = useState(false);
+648:  const [both, setBoth] = useState(false);
+651:    setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
+655:    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
+660:    onSaveRaw(x);
+661:    if (!editing && both && x.kind === 'poop') onSaveRaw({ kind: 'pee', at: x.at, end: null, oz: null, notes: null, peeAmt });
+664:      if (addPee) more.push('pee');
+665:      if (addPoop) more.push('poop');
+666:      more.forEach((k) => onSaveRaw({ kind: k, at: x.at, end: null, oz: null, notes: null }));
+707:            {(['pee', 'poop'] as Kind[]).map((dk) => <Chip key={dk} t={t} label={`${META[dk].emoji} ${META[dk].label}`} on={kind === dk && !both} onPress={() => { setKind(dk); setBoth(false); }} />)}
+708:            <Chip t={t} label={'💧💩 Both'} on={both} onPress={() => { setKind('poop'); setBoth(true); }} />
+714:            {TILES.map((k) => <Chip key={k} t={t} label={`${META[k].emoji} ${META[k].label}`} on={kind === k} onPress={() => setKind(k)} />)}
+733:              <Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Tex
+734:              <Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ 
+=====HEADER
+12:import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+297:  const photoUri = usePhoto(baby?.photo_path);
+301:  nameRef.current = baby?.name ?? 'Baby';
+344:  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
+355:        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
+359:        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+817:function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setPrefs, onChange }: any) {
+927:          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
+930:            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} 
+1035:        {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
+1102:function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs }: any) {
+1103:  const [name, setName] = useState(baby.name);
+1127:    const { error } = await supabase.from('babies').update({ name: name.trim() || baby.name, birth_date: iso }).eq('id', baby.id);
+1220:      <PhotoControls t={t} familyId={familyId} baby={baby} uri={photoUri} onChange={onChange} />
+=====PACKAGE
+{
+  "name": "newborn-rhythm",
+  "version": "0.7.4",
+  "main": "index.js",
+  "scripts": { "start": "expo start", "ios": "expo run:ios" },
+  "dependencies": {
+    "@expo-google-fonts/nunito": "*",
+    "@expo/vector-icons": "*",
+    "@react-native-async-storage/async-storage": "*",
+    "@react-native-community/datetimepicker": "*",
+    "@supabase/supabase-js": "^2.45.0",
+    "expo": "~54.0.0",
+    "expo-calendar": "*",
+    "expo-camera": "*",
+    "expo-clipboard": "*",
+    "expo-font": "*",
+    "expo-haptics": "*",
+    "expo-image-picker": "*",
+    "expo-linear-gradient": "*",
+    "expo-notifications": "*",
+    "expo-secure-store": "*",
+    "expo-splash-screen": "*",
+    "expo-status-bar": "*",
+    "react": "19.1.0",
+    "react-native": "0.81.4",
+    "react-native-svg": "*",
+    "react-native-url-polyfill": "^2.0.0"
+  },
+  "devDependencies": { "@types/react": "~19.1.0", "typescript": "~5.9.2" }
+}
+=====APPJSON
+{
+  "expo": {
+    "name": "Newborn Rhythm",
+    "slug": "newborn-rhythm",
+    "version": "0.9.20",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": { "image": "./assets/icon.png", "resizeMode": "contain", "backgroundColor": "#FBE9F1" },
+    "ios": { "bundleIdentifier": "com.figureingitout.newbornrhythm", "supportsTablet": false },
+    "plugins": [
+      "expo-notifications",
+      ["expo-image-picker", { "photosPermission": "Newborn Rhythm uses your photos so you can add a picture of your baby." }],
+      ["expo-calendar", { "calendarPermission": "Newborn Rhythm adds your reminders and appointments to your iPhone Calendar when you ask it to." }],
+      ["expo-camera", { "cameraPermission": "Newborn Rhythm uses the camera to scan product barcodes for your supplies list.", "microphonePermission": false, "recordAudioAndroid": false }]
+    ]
+  }
+}
+=====SAVEFLOW
+    const { data: u } = await supabase.auth.getUser();
+    const { data: m } = await supabase.from('family_members').select('display_name').eq('family_id', familyId).eq('user_id', u.user?.id ?? '').limit(1);
+    const { error } = await supabase.from('feedback').insert({ family_id: familyId, kind, message: msg.trim(), author: m?.[0]?.display_name ?? null, screen, app_version: VERSION });
+    setBusy(false);
+    if (error) return Alert.alert('Error', error.message);
+    tap(); setMsg(''); load(); Alert.alert('Thank you', 'Feedback saved.');
+  };
+  return (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
+        <Text style={[s.h1, { color: t.text }]}>Feedback</Text>
+        <Text style={{ color: t.sub, marginBottom: 12 }}>Ideas, problems, things you love. Both of you can add. Tell your assistant to check the feedback and it will be worked on.</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{FB_KINDS.map(([k, l]) => <Chip key={k} t={t} label={l} on={kind === k} onPress={() => setKind(k)} />)}</View>
+        <Input t={t} style={{ height: 120, textAlignVertical: 'top' }} multiline placeholder="What should change or stay the same?" value={msg} onChangeText={setMsg} />
+        <Btn t={t} label={busy ? 'Sending...' : 'Send feedback'} onPress={send} />
+        <View style={{ height: 10 }} />
+        <Btn t={t} soft label="Close" onPress={onClose} />
+        <Text style={[s.h2, { color: t.text }]}>Sent so far</Text>
+        {past.map((p) => {
+          const done = p.status === 'done';
+          const kd = FB_KINDS.find((k) => k[0] === p.kind) ?? FB_KINDS[0];
+          return (
+            <Card key={p.id} t={t} style={done ? { borderLeftWidth: 6, borderLeftColor: '#3FB57A' } : null}>
+              <Text style={{ color: t.text, lineHeight: 21 }}>{done ? '✅' : kd[1].split(' ')[0]}  {p.message}</Text>
+              <Text style={{ color: done ? '#3FB57A' : t.sub, fontSize: 12, marginTop: 6, fontFamily: done ? F.bold : F.semi }}>{p.author ?? 'Someone'} · {ago(p.created_at)}{done ? ' · Done' : p.status !== 'new' ? ` · ${p.status}` : ''}</Text>
+            </Card>
+          );
+        })}
+        {past.length === 0 && <Empty t={t} emoji="💌" title="Nothing yet" body="Your first idea will show up here." />}
+      </ScrollView>
+    </Modal>
+  );
+}
+
+function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+  const [kind, setKind] = useState<Kind>('bottle');
+  const [at, setAt] = useState(new Date());
+  const [dur, setDur] = useState('');
+  const [amt, setAmt] = useState('');
+  const [note, setNote] = useState('');
+  const [feedType, setFeedType] = useState<string | null>(null);
+  const [sColor, setSColor] = useState<string | null>(null);
+  const [sCons, setSCons] = useState<string | null>(null);
+  const [sAmt, setSAmt] = useState<string | null>(null);
+  const [blood, setBlood] = useState(false);
+  const [peeAmt, setPeeAmt] = useState<string | null>(null);
+  const [addPee, setAddPee] = useState(false);
+  const [addPoop, setAddPoop] = useState(false);
+  const [both, setBoth] = useState(false);
+  useEffect(() => {
+    if (!draft) return;
+    setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
+    setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
+    setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
+    setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
+    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
+  }, [draft]);
+  if (!draft) return null;
+  const editing = !!draft.id;
+  const onSave = (x: Draft) => {
+    onSaveRaw(x);
+    if (!editing && both && x.kind === 'poop') onSaveRaw({ kind: 'pee', at: x.at, end: null, oz: null, notes: null, peeAmt });
+    if (!editing && x.kind === 'bottle') {
+      const more: Kind[] = [];
+      if (addPee) more.push('pee');
+      if (addPoop) more.push('poop');
+      more.forEach((k) => onSaveRaw({ kind: k, at: x.at, end: null, oz: null, notes: null }));
+    }
+  };
+  const m = META[kind];
