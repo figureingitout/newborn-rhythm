@@ -400,7 +400,7 @@ const Chip = ({ t, label, on, onPress }: any) => (
     <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.bold }}>{label}</Text>
   </Pressable>
 );
-const Card = ({ t, children, style }: any) => <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>;
+const Card = ({ t, children, style, onPress }: any) => (onPress ? <Pressable onPress={onPress} style={[s.card, { backgroundColor: t.card }, style]}>{children}</Pressable> : <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>);
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
 const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
 const Label = ({ t, children, hint }: any) => (
@@ -697,8 +697,8 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
         <View style={{ backgroundColor: m.color, borderRadius: 28, padding: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFFFFFAA', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}><Text style={{ fontSize: 32 }}>{m.emoji}</Text></View>
           <View style={{ flex: 1 }}>
-            <Text style={[s.h1, { color: t.ink, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : draft.pick ? 'New entry' : m.label}</Text>
-            <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>
+            <Text style={[s.h1, { color: t.ink, marginBottom: 0, fontSize: 26 }]}>{editing ? 'Edit details' : both ? 'Pee + Poop' : draft.pick ? 'New entry' : m.label}</Text>
+            <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>{both && !editing ? <Text style={{ color: t.ink, fontFamily: F.bold, marginTop: 2 }}>Saves 2 entries: 1 pee + 1 poop</Text> : null}
           </View>
         </View>
 
@@ -761,7 +761,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
         {kind === 'poop' && (
           <View>
             <Card t={t}>
-              <Text style={sec}>Color</Text>
+              <Text style={sec}>{both ? '\U0001F4A9 Poop: color' : 'Color'}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{STOOL_COLORS.map(([k, l]) => { const on = (sColor ?? '').split(',').includes(k); return <Chip key={k} t={t} label={l} on={on} onPress={() => { const cur = (sColor ?? '').split(',').filter(Boolean); const nx = on ? cur.filter((c) => c !== k) : [...cur, k]; setSColor(nx.length ? nx.join(',') : null); }} />; })}</View>
             </Card>
             {warn ? (
@@ -789,7 +789,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
 
         {(kind === 'pee' || both) && (
           <Card t={t}>
-            <Text style={sec}>How much</Text>
+            <Text style={sec}>{both ? '\U0001F4A7 Pee: how much' : 'How much'}</Text>
             <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
           </Card>
         )}
@@ -959,12 +959,12 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
         <Label t={t} hint="Information only">Right now</Label>
 
         {feed.on && lastFeed ? (
-          <Card t={t} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
+          <Card t={t} onPress={overdue ? () => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, pick: true }); } : undefined} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
             <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track}>
               <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
             </Ring>
             <View style={{ marginLeft: 14, flex: 1 }}>
-              <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>Next reminder ({feedHours}h from the feed start)</Text>
+              <Text style={{ color: overdue ? t.ink : t.sub, fontSize: 12 }}>{overdue ? 'Tap to log a feed' : `Next reminder (${feedHours}h from the feed start)`}</Text>
               <Text style={{ color: overdue ? t.ink : t.text, fontFamily: F.bold, marginTop: 2, fontSize: 17 }}>{overdue ? `Overdue by ${fmtDur(-nextDiff)}` : `Around ${clock(new Date(nextAt).toISOString())} · in ${fmtDur(nextDiff)}`}</Text>
             </View>
           </Card>
