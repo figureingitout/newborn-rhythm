@@ -10,6 +10,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
 import { supabase } from './lib/supabase';
 import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+import { WeatherChip } from './lib/weather';
 import { DateField, TimeField } from './lib/pickers';
 import { logTime } from './lib/timeLog';
 import TimeWheel from './screens/TimeWheel';
@@ -653,7 +654,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
     setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
     setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
     setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
-  }, [draft]);
+  }, [draft?.id, draft?.at, draft?.kind]);
   if (!draft) return null;
   const editing = !!draft.id;
   const onSave = (x: Draft) => {
@@ -929,6 +930,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
             <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+            <WeatherChip t={t} F={F} />
           </View>
         </View>
 

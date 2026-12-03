@@ -2,7 +2,10 @@
   "name": "newborn-rhythm",
   "version": "0.7.4",
   "main": "index.js",
-  "scripts": { "start": "expo start", "ios": "expo run:ios" },
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios"
+  },
   "dependencies": {
     "@expo-google-fonts/nunito": "*",
     "@expo/vector-icons": "*",
@@ -24,7 +27,11 @@
     "react": "19.1.0",
     "react-native": "0.81.4",
     "react-native-svg": "*",
-    "react-native-url-polyfill": "^2.0.0"
+    "react-native-url-polyfill": "^2.0.0",
+    "expo-location": "~19.0.8"
   },
-  "devDependencies": { "@types/react": "~19.1.0", "typescript": "~5.9.2" }
+  "devDependencies": {
+    "@types/react": "~19.1.0",
+    "typescript": "~5.9.2"
+  }
 }

@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.21', notes: ['New: small weather chip by the baby name. Tap it for details and cold, hot, or rain tips.', 'Pick a city or ZIP, or use your phone location.', 'Bottle sheet: pee and poop toggles no longer reset by themselves.'] },
   { v: '0.9.20', notes: ['Time wheel: cleaner, more polished look.', 'Both diaper: clearer labels so it is obvious a pee and a poop are saved.', 'Tap the overdue feeding notice to log a feed.'] },
   { v: '0.9.19', notes: ['Diaper sheet: new Both button logs a pee and a poop together in one step.', 'Poop color: pick more than one color.'] },
   { v: '0.9.18', notes: ['New time wheel made inside the app, so it always opens on the right time (the iPhone wheel showed 6:00 PM).', 'Cleaner pee and poop buttons when logging a bottle.'] },
