@@ -1,0 +1,61 @@
+829:  const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
+832:  const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
+839:  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+840:  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+978:          <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+984:            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(bottleOz)}</Text>
+985:            <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(bottleOz)}</Text>
+989:            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(pumpOz)}</Text>
+990:            <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(pumpOz)}</Text>
+1009:        <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
+=====TABS
+235:const TABS = [
+252:  const [tab, setTab] = useState('Today');
+257:  useEffect(() => { Animated.spring(fabY, { toValue: tab === "Schedule" || tab === "Reports" ? 190 : 112, useNativeDriver: false, speed: 14, bounciness: 6 }).start(); }, [tab]);
+356:        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
+357:        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
+358:        {tab === 'Community' && <Community t={t} />}
+359:        {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
+360:        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+378:        {TABS.map((x) => {
+379:          const on = tab === x.k;
+381:            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
+=====ADDON UI 728-745
+        </Card>
+
+        {kind === 'bottle' && !editing && (
+          <Card t={t}>
+            <Text style={sec}>Also log a diaper</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💧</Text><Text style={{ color: addPee ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Pee</Text></Pressable>
+              <Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💩</Text><Text style={{ color: addPoop ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Poop</Text></Pressable>
+            </View>
+            <Text style={{ color: t.sub }}>Saved at the same time as the bottle. Add details later by editing it.</Text>
+          </Card>
+        )}
+
+        {kind === 'bottle' && (
+          <Card t={t}>
+            <Text style={sec}>What was in the bottle</Text>
+            <Opts t={t} items={FEED_TYPES} value={feedType} onChange={setFeedType} />
+          </Card>
+=====PEE UI 786-800
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {(kind === 'pee' || both) && (
+          <Card t={t}>
+            <Text style={sec}>{both ? '\U0001F4A7 Pee: how much' : 'How much'}</Text>
+            <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
+          </Card>
+        )}
+
+        {m.timed && (
+          <Card t={t}>
+            <Text style={sec}>How long</Text>
+=====8AM TEXT
+App.tsx:983:            <Text style={{ color: t.sub, fontSize: 11 }}>🍼 Bottle since 8 AM</Text>
+App.tsx:988:            <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since 8 AM</Text>
+screens/Ask.tsx:99:      const txt = `Use ONLY these numbers for questions about the baby's logs. If something is not here, say you do not have it. ${age}Now: ${nowD.toLocaleString()}. Last feed: ${lf ? agoTxt(lf.at) : 'none'}. Last pee: ${lp ? agoTxt(lp.at) : 'none'}. Last poop: ${lk ? agoTxt(lk.at) : 'none'}. Since 8 AM: bottle ${Math.round(since8Oz * ML2)}ml (${Math.round(since8Oz * 10) / 10}oz
