@@ -15,19 +15,19 @@ jobs:
       - name: Extract
         run: |
           mkdir -p tmp
-          sed -n '108,116p' App.tsx | cut -c1-600 > tmp/regions5.txt
-          echo '=====TODAY 826-875' >> tmp/regions5.txt
-          sed -n '826,875p' App.tsx | cut -c1-700 >> tmp/regions5.txt
-          echo '=====ADDONS' >> tmp/regions5.txt
-          grep -n -E 'addPee|addPoop|peeAmt|sColor|sAmt|sCons|dayStart8|since8' App.tsx | cut -c1-500 >> tmp/regions5.txt
-          echo '=====ASK 80-95' >> tmp/regions5.txt
-          sed -n '80,95p' screens/Ask.tsx | cut -c1-500 >> tmp/regions5.txt
-          echo '=====TIMEWHEEL' >> tmp/regions5.txt
-          cat screens/TimeWheel.tsx >> tmp/regions5.txt
+          grep -n -E 'bottleOz|pumpOz|last24|sleepMin' App.tsx | cut -c1-700 > tmp/regions6.txt
+          echo '=====TABS' >> tmp/regions6.txt
+          grep -n -E "TABS|tab ===|setTab|useState<.*Tab|useState\('Today'" App.tsx | cut -c1-500 >> tmp/regions6.txt
+          echo '=====ADDON UI 728-745' >> tmp/regions6.txt
+          sed -n '728,745p' App.tsx | cut -c1-900 >> tmp/regions6.txt
+          echo '=====PEE UI 786-800' >> tmp/regions6.txt
+          sed -n '786,800p' App.tsx | cut -c1-900 >> tmp/regions6.txt
+          echo '=====8AM TEXT' >> tmp/regions6.txt
+          grep -rn -E '8 ?(AM|am)|8:00|[Ss]ince 8|8a' App.tsx lib screens | cut -c1-400 >> tmp/regions6.txt
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f tmp/regions5.txt
-          git commit -m 'Extract regions 5' || exit 0
+          git add -f tmp/regions6.txt
+          git commit -m 'Extract regions 6' || exit 0
           git push origin HEAD:main
