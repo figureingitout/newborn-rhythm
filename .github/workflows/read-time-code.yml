@@ -12,22 +12,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
       - name: Extract
         run: |
           mkdir -p tmp
-          grep -n -E 'bottleOz|pumpOz|last24|sleepMin' App.tsx | cut -c1-700 > tmp/regions6.txt
-          echo '=====TABS' >> tmp/regions6.txt
-          grep -n -E "TABS|tab ===|setTab|useState<.*Tab|useState\('Today'" App.tsx | cut -c1-500 >> tmp/regions6.txt
-          echo '=====ADDON UI 728-745' >> tmp/regions6.txt
-          sed -n '728,745p' App.tsx | cut -c1-900 >> tmp/regions6.txt
-          echo '=====PEE UI 786-800' >> tmp/regions6.txt
-          sed -n '786,800p' App.tsx | cut -c1-900 >> tmp/regions6.txt
-          echo '=====8AM TEXT' >> tmp/regions6.txt
-          grep -rn -E '8 ?(AM|am)|8:00|[Ss]ince 8|8a' App.tsx lib screens | cut -c1-400 >> tmp/regions6.txt
+          git log --oneline -6 > tmp/regions7.txt
+          echo '=====DIFF' >> tmp/regions7.txt
+          C=$(git log --format=%H --grep='^v0.9.22' -n 1)
+          git diff "$C~1" "$C" -- App.tsx | cut -c1-600 >> tmp/regions7.txt
+          echo '=====LIST' >> tmp/regions7.txt
+          N=$(grep -n 'groups.map' App.tsx | head -1 | cut -d: -f1)
+          echo "groups.map at $N" >> tmp/regions7.txt
+          sed -n "$((N-2)),$((N+40))p" App.tsx | cut -c1-900 >> tmp/regions7.txt
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f tmp/regions6.txt
-          git commit -m 'Extract regions 6' || exit 0
+          git add -f tmp/regions7.txt
+          git commit -m 'Extract regions 7' || exit 0
           git push origin HEAD:main
