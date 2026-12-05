@@ -1,0 +1,112 @@
+name: Release 0.9.22 midnight day, tappable totals, looping wheel
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0922.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0922
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.22 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old[:90]
+              return s.replace(old, new, 1)
+
+          def tap_card(s, marker, kind):
+              assert s.count(marker) == 1, 'marker ' + marker
+              i = s.index(marker)
+              tag = '<Card t={t}'
+              j = s.rfind(tag, 0, i)
+              assert j > 0 and i - j < 700 and '</Card>' not in s[j:i], 'card for ' + kind
+              ins = " onPress={() => { tap(); setDetail('" + kind + "'); }}"
+              return s[:j + len(tag)] + ins + s[j + len(tag):]
+
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, "  d.setHours(8, 0, 0, 0);\n  if (+d > Date.now()) d.setDate(d.getDate() - 1);\n  return +d;", "  d.setHours(0, 0, 0, 0);\n  return +d;")
+          s = tap_card(s, "🍼 Bottle since 8 AM", 'bottle')
+          s = tap_card(s, "🥛 Pumped since 8 AM", 'pump')
+          s = swap(s, "🍼 Bottle since 8 AM", "🍼 Bottle since midnight")
+          s = swap(s, "🥛 Pumped since 8 AM", "🥛 Pumped since midnight")
+          s = swap(s, "<Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text>", "<Card t={t} onPress={() => { tap(); setDetail('sleep'); }} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text>")
+          s = swap(s, "  const base = { family_id: familyId, baby_id: baby.id };\n  const active: Draft[] = entries.filter(isActive);", "  const base = { family_id: familyId, baby_id: baby.id };\n  const [detail, setDetail] = useState<string | null>(null);\n  const active: Draft[] = entries.filter(isActive);")
+          pump = "  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);"
+          s = swap(s, pump, pump + "\n  const detailItems: Draft[] = detail ? entries.filter((e: Draft) => e.kind === detail && (detail === 'sleep' ? (+new Date(e.end ?? e.at) >= dayStart || isActive(e)) : +new Date(e.at) >= since8)) : [];")
+          prof = "{profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}"
+          modal = """
+                  {detail && (
+                    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetail(null)}>
+                      <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 80 }}>
+                        <Text style={[s.h1, { color: t.text }]}>{detail === 'bottle' ? '🍼 Bottles since midnight' : detail === 'pump' ? '🥛 Pumped since midnight' : '😴 Sleep, last 24 hours'}</Text>
+                        {detail !== 'sleep' ? <Text style={{ color: t.sub, marginBottom: 10 }}>Total: {fmtOzTotal(detail === 'bottle' ? bottleOz : pumpOz)} · {detailItems.length} {detailItems.length === 1 ? 'entry' : 'entries'}</Text> : null}
+                        {detailItems.map((e: Draft, i: number) => (
+                          <Card key={(e.id ?? '') + i} t={t}>
+                            <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
+                            {e.notes ? <Text style={{ color: t.sub, marginTop: 2 }}>{e.notes}</Text> : null}
+                          </Card>
+                        ))}
+                        {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
+                        <Btn t={t} soft label="Close" onPress={() => setDetail(null)} />
+                      </ScrollView>
+                    </Modal>
+                  )}"""
+          s = swap(s, prof, prof + modal)
+          note = "<Text style={{ color: t.sub }}>Saved at the same time as the bottle. Add details later by editing it.</Text>"
+          newnote = """{addPee ? (<View style={{ marginBottom: 8 }}><Text style={sec}>💧 Pee: how much</Text><Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} /></View>) : null}
+                      {addPoop ? (<View style={{ marginBottom: 8 }}><Text style={sec}>💩 Poop: how much</Text><Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} /></View>) : null}
+                      <Text style={{ color: t.sub }}>Saved at the same time as the bottle. You can add more details later by editing it.</Text>"""
+          s = swap(s, note, newnote)
+          s = swap(s, "more.forEach((k) => onSaveRaw({ kind: k, at: x.at, end: null, oz: null, notes: null }));", "more.forEach((k) => onSaveRaw(k === 'pee' ? { kind: k, at: x.at, end: null, oz: null, notes: null, peeAmt } : { kind: k, at: x.at, end: null, oz: null, notes: null, stoolAmt: sAmt }));")
+          s = s.replace('\\U0001F4A7', '💧').replace('\\U0001F4A9', '💩')
+          a.write_text(s)
+
+          k = pathlib.Path('screens/Ask.tsx'); q = k.read_text()
+          q = swap(q, "s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);", "s8.setHours(0, 0, 0, 0);")
+          q = swap(q, "Since 8 AM: bottle", "Since midnight: bottle")
+          k.write_text(q)
+
+          w = pathlib.Path('screens/TimeWheel.tsx'); z = w.read_text()
+          z = swap(z, "function Col({ t, items, index, onPick, width, align }: any) {\n  const y = useRef(new Animated.Value(index * ITEM)).current;\n  const last = useRef(index);\n  const done = (v: number) => {\n    const i = Math.max(0, Math.min(items.length - 1, Math.round(v / ITEM)));\n    onPick(i);\n  };",
+          "function Col({ t, items, index, onPick, width, align, loop }: any) {\n  const n = items.length;\n  const reps = loop ? Math.floor(180 / n / 2) * 2 + 1 : 1;\n  const mid = (reps - 1) / 2;\n  const total = n * reps;\n  const start = mid * n + index;\n  const y = useRef(new Animated.Value(start * ITEM)).current;\n  const last = useRef(start);\n  const ref = useRef<any>(null);\n  const done = (v: number) => {\n    const i = Math.max(0, Math.min(total - 1, Math.round(v / ITEM)));\n    const idx = i % n;\n    onPick(idx);\n    if (loop && Math.floor(i / n) !== mid) {\n      last.current = mid * n + idx;\n      ref.current?.scrollTo?.({ y: (mid * n + idx) * ITEM, animated: false });\n    }\n  };")
+          z = swap(z, "i !== last.current && i >= 0 && i < items.length", "i !== last.current && i >= 0 && i < total")
+          z = swap(z, "<Animated.ScrollView\n      style={{ width, height: ITEM * ROWS }}\n      contentOffset={{ x: 0, y: index * ITEM }}", "<Animated.ScrollView\n      ref={ref}\n      style={{ width, height: ITEM * ROWS }}\n      contentOffset={{ x: 0, y: start * ITEM }}")
+          z = swap(z, "{items.map((x: string, i: number) => {", "{Array.from({ length: total }, (_, i) => items[i % n]).map((x: string, i: number) => {")
+          z = swap(z, "<Col t={t} items={HOURS} index={sel.current.h} width={84}", "<Col t={t} items={HOURS} index={sel.current.h} loop width={84}")
+          z = swap(z, "<Col t={t} items={MINS} index={sel.current.m} width={84}", "<Col t={t} items={MINS} index={sel.current.m} loop width={84}")
+          w.write_text(z)
+
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.21"', '"version": "0.9.22"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.22'" not in h, 'changelog'
+          note = "\n  { v: '0.9.22', notes: ['The day now starts at midnight for bottle and pump totals.', 'Tap Bottle, Pumped or Slept on Today to see the entries behind the total.', 'Time wheel: hours and minutes now loop around.', 'Bottle sheet: add how much for the pee and poop add-ons.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts screens/Ask.tsx screens/TimeWheel.tsx
+          git commit -m 'v0.9.22: midnight day start, tappable totals, looping time wheel, add-on amounts'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.22
+
