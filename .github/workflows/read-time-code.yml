@@ -15,13 +15,19 @@ jobs:
       - name: Extract
         run: |
           mkdir -p tmp
-          grep -rn -E 'setHours\(|dayStart|startOfDay|DAY_START|dayHour|rollover|Rollover' App.tsx lib screens | cut -c1-400 > tmp/regions4.txt
-          echo '=====TOTALS' >> tmp/regions4.txt
-          grep -n -E 'Daily total|daily total|Totals|totals|Today so far|todayEntries|isToday|sameDay' App.tsx | cut -c1-400 >> tmp/regions4.txt
+          sed -n '108,116p' App.tsx | cut -c1-600 > tmp/regions5.txt
+          echo '=====TODAY 826-875' >> tmp/regions5.txt
+          sed -n '826,875p' App.tsx | cut -c1-700 >> tmp/regions5.txt
+          echo '=====ADDONS' >> tmp/regions5.txt
+          grep -n -E 'addPee|addPoop|peeAmt|sColor|sAmt|sCons|dayStart8|since8' App.tsx | cut -c1-500 >> tmp/regions5.txt
+          echo '=====ASK 80-95' >> tmp/regions5.txt
+          sed -n '80,95p' screens/Ask.tsx | cut -c1-500 >> tmp/regions5.txt
+          echo '=====TIMEWHEEL' >> tmp/regions5.txt
+          cat screens/TimeWheel.tsx >> tmp/regions5.txt
       - name: Commit result
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f tmp/regions4.txt
-          git commit -m 'Extract regions 4' || exit 0
+          git add -f tmp/regions5.txt
+          git commit -m 'Extract regions 5' || exit 0
           git push origin HEAD:main
