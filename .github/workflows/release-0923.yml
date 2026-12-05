@@ -1,0 +1,66 @@
+name: Release 0.9.23 fix Today crash
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0923.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0923
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.23 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib, re
+
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old[:90]
+              return s.replace(old, new, 1)
+
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+          s = swap(s, "const [detail, setDetail] = useState<string | null>(null);", "const [openTotal, setOpenTotal] = useState<string | null>(null);")
+          s = swap(s, "const detailItems: Draft[] = detail ? entries.filter((e: Draft) => e.kind === detail && (detail === 'sleep' ?", "const detailItems: Draft[] = openTotal ? entries.filter((e: Draft) => e.kind === openTotal && (openTotal === 'sleep' ?")
+          for k in ('sleep', 'bottle', 'pump'):
+              s = swap(s, "setDetail('" + k + "')", "setOpenTotal('" + k + "')")
+          start = s.index("        {detail && (\n          <Modal visible")
+          endmark = "          </Modal>\n        )}"
+          end = s.index(endmark, start) + len(endmark)
+          seg = s[start:end]
+          seg = re.sub(r'\bsetDetail\b', 'setOpenTotal', seg)
+          seg = re.sub(r'\bdetail\b', 'openTotal', seg)
+          s = s[:start] + seg + s[end:]
+          assert 'setDetail' not in s, 'leftover setDetail'
+          assert 'const detail = (e: Draft, u: Unit) =>' in s, 'detail fn missing'
+          a.write_text(s)
+
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.22"', '"version": "0.9.23"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.23'" not in h, 'changelog'
+          note = "\n  { v: '0.9.23', notes: ['Fixed a crash on the Today screen that came with 0.9.22.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts
+          git commit -m 'v0.9.23: fix Today crash caused by a name clash in 0.9.22'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.23
+
