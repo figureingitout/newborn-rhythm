@@ -1,0 +1,166 @@
+0c4497a Helper: extract crash area for v0.9.22
+0b00c3a v0.9.22: midnight day start, tappable totals, looping time wheel, add-on amounts
+9d99cfd Add v0.9.22 release workflow
+2c441ad Extract regions 6
+6d4fbc0 Helper: extract totals and add-on code
+2474f37 Extract regions 5
+=====DIFF
+diff --git a/App.tsx b/App.tsx
+index f9db58f..cf51d2b 100644
+--- a/App.tsx
++++ b/App.tsx
+@@ -109,8 +109,7 @@ const detail = (e: Draft, u: Unit) => {
+ };
+ const dayStart8 = () => {
+   const d = new Date();
+-  d.setHours(8, 0, 0, 0);
+-  if (+d > Date.now()) d.setDate(d.getDate() - 1);
++  d.setHours(0, 0, 0, 0);
+   return +d;
+ };
+ const dayLabel = (d: Date) => {
+@@ -664,7 +663,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
+       const more: Kind[] = [];
+       if (addPee) more.push('pee');
+       if (addPoop) more.push('poop');
+-      more.forEach((k) => onSaveRaw({ kind: k, at: x.at, end: null, oz: null, notes: null }));
++      more.forEach((k) => onSaveRaw(k === 'pee' ? { kind: k, at: x.at, end: null, oz: null, notes: null, peeAmt } : { kind: k, at: x.at, end: null, oz: null, notes: null, stoolAmt: sAmt }));
+     }
+   };
+   const m = META[kind];
+@@ -734,7 +733,9 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
+               <Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💧</Text><Text style={{ color: addPee ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Pee</Text></Pressable>
+               <Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💩</Text><Text style={{ color: addPoop ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Poop</Text></Pressable>
+             </View>
+-            <Text style={{ color: t.sub }}>Saved at the same time as the bottle. Add details later by editing it.</Text>
++            {addPee ? (<View style={{ marginBottom: 8 }}><Text style={sec}>💧 Pee: how much</Text><Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} /></View>) : null}
++            {addPoop ? (<View style={{ marginBottom: 8 }}><Text style={sec}>💩 Poop: how much</Text><Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} /></View>) : null}
++            <Text style={{ color: t.sub }}>Saved at the same time as the bottle. You can add more details later by editing it.</Text>
+           </Card>
+         )}
+ 
+@@ -762,7 +763,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
+         {kind === 'poop' && (
+           <View>
+             <Card t={t}>
+-              <Text style={sec}>{both ? '\U0001F4A9 Poop: color' : 'Color'}</Text>
++              <Text style={sec}>{both ? '💩 Poop: color' : 'Color'}</Text>
+               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{STOOL_COLORS.map(([k, l]) => { const on = (sColor ?? '').split(',').includes(k); return <Chip key={k} t={t} label={l} on={on} onPress={() => { const cur = (sColor ?? '').split(',').filter(Boolean); const nx = on ? cur.filter((c) => c !== k) : [...cur, k]; setSColor(nx.length ? nx.join(',') : null); }} />; })}</View>
+             </Card>
+             {warn ? (
+@@ -790,7 +791,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
+ 
+         {(kind === 'pee' || both) && (
+           <Card t={t}>
+-            <Text style={sec}>{both ? '\U0001F4A7 Pee: how much' : 'How much'}</Text>
++            <Text style={sec}>{both ? '💧 Pee: how much' : 'How much'}</Text>
+             <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
+           </Card>
+         )}
+@@ -824,6 +825,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
+   const [profile, setProfile] = useState(false);
+   const unit: Unit = prefs.unit;
+   const base = { family_id: familyId, baby_id: baby.id };
++  const [detail, setDetail] = useState<string | null>(null);
+   const active: Draft[] = entries.filter(isActive);
+   const dayStart = Date.now() - 86400000;
+   const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
+@@ -838,6 +840,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
+   const since8 = dayStart8();
+   const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+   const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
++  const detailItems: Draft[] = detail ? entries.filter((e: Draft) => e.kind === detail && (detail === 'sleep' ? (+new Date(e.end ?? e.at) >= dayStart || isActive(e)) : +new Date(e.at) >= since8)) : [];
+ 
+   const hr = new Date().getHours();
+   const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+@@ -975,17 +978,17 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
+         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+           <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.feed }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
+           <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.pee }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
+-          <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
++          <Card t={t} onPress={() => { tap(); setDetail('sleep'); }} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+         </View>
+ 
+         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+-          <Card t={t} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
+-            <Text style={{ color: t.sub, fontSize: 11 }}>🍼 Bottle since 8 AM</Text>
++          <Card t={t} onPress={() => { tap(); setDetail('bottle'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
++            <Text style={{ color: t.sub, fontSize: 11 }}>🍼 Bottle since midnight</Text>
+             <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(bottleOz)}</Text>
+             <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(bottleOz)}</Text>
+           </Card>
+-          <Card t={t} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
+-            <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since 8 AM</Text>
++          <Card t={t} onPress={() => { tap(); setDetail('pump'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
++            <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since midnight</Text>
+             <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(pumpOz)}</Text>
+             <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(pumpOz)}</Text>
+           </Card>
+@@ -1035,6 +1038,22 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
+         ))}
+         {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+         {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
++        {detail && (
++          <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetail(null)}>
++            <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 80 }}>
++              <Text style={[s.h1, { color: t.text }]}>{detail === 'bottle' ? '🍼 Bottles since midnight' : detail === 'pump' ? '🥛 Pumped since midnight' : '😴 Sleep, last 24 hours'}</Text>
++              {detail !== 'sleep' ? <Text style={{ color: t.sub, marginBottom: 10 }}>Total: {fmtOzTotal(detail === 'bottle' ? bottleOz : pumpOz)} · {detailItems.length} {detailItems.length === 1 ? 'entry' : 'entries'}</Text> : null}
++              {detailItems.map((e: Draft, i: number) => (
++                <Card key={(e.id ?? '') + i} t={t}>
++                  <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
++                  {e.notes ? <Text style={{ color: t.sub, marginTop: 2 }}>{e.notes}</Text> : null}
++                </Card>
++              ))}
++              {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
++              <Btn t={t} soft label="Close" onPress={() => setDetail(null)} />
++            </ScrollView>
++          </Modal>
++        )}
+         <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
+       </ScrollView>
+       {undo && (
+=====LIST
+groups.map at 1015
+        <Text style={[s.h2, { color: t.text }]}>Recent</Text>
+        <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>
+        {groups.map((g) => (
+          <View key={g.title} style={{ marginBottom: 6 }}>
+            <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
+            <View style={{ borderLeftWidth: 2, borderLeftColor: t.accent + '44', paddingLeft: 10, marginLeft: 6 }}>
+              {g.items.map((e: Draft, i: number) => (
+                <SwipeRow key={(e.id ?? '') + i} onDelete={() => removeEntry(e)}>
+                  <Pressable onPress={() => setModal(e)} style={[s.row, { backgroundColor: t.card, marginBottom: 0 }]}>
+                    <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: META[e.kind].color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 18 }}>{META[e.kind].emoji}</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
+                      {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
+                      {extra(e) ? <Text style={{ color: t.sub, fontSize: 13 }}>{extra(e)}</Text> : null}
+                      {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
+                      <Text style={{ color: t.sub, fontSize: 12 }}>{ago(e.at)}</Text>
+                    </View>
+                  </Pressable>
+                </SwipeRow>
+              ))}
+            </View>
+          </View>
+        ))}
+        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+        {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
+        {detail && (
+          <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetail(null)}>
+            <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 80 }}>
+              <Text style={[s.h1, { color: t.text }]}>{detail === 'bottle' ? '🍼 Bottles since midnight' : detail === 'pump' ? '🥛 Pumped since midnight' : '😴 Sleep, last 24 hours'}</Text>
+              {detail !== 'sleep' ? <Text style={{ color: t.sub, marginBottom: 10 }}>Total: {fmtOzTotal(detail === 'bottle' ? bottleOz : pumpOz)} · {detailItems.length} {detailItems.length === 1 ? 'entry' : 'entries'}</Text> : null}
+              {detailItems.map((e: Draft, i: number) => (
+                <Card key={(e.id ?? '') + i} t={t}>
+                  <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
+                  {e.notes ? <Text style={{ color: t.sub, marginTop: 2 }}>{e.notes}</Text> : null}
+                </Card>
+              ))}
+              {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
+              <Btn t={t} soft label="Close" onPress={() => setDetail(null)} />
+            </ScrollView>
+          </Modal>
