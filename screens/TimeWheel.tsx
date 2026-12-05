@@ -10,18 +10,29 @@ const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 const AMPM = ['AM', 'PM'];
 
-function Col({ t, items, index, onPick, width, align }: any) {
-  const y = useRef(new Animated.Value(index * ITEM)).current;
-  const last = useRef(index);
+function Col({ t, items, index, onPick, width, align, loop }: any) {
+  const n = items.length;
+  const reps = loop ? Math.floor(180 / n / 2) * 2 + 1 : 1;
+  const mid = (reps - 1) / 2;
+  const total = n * reps;
+  const start = mid * n + index;
+  const y = useRef(new Animated.Value(start * ITEM)).current;
+  const last = useRef(start);
+  const ref = useRef<any>(null);
   const done = (v: number) => {
-    const i = Math.max(0, Math.min(items.length - 1, Math.round(v / ITEM)));
-    onPick(i);
+    const i = Math.max(0, Math.min(total - 1, Math.round(v / ITEM)));
+    const idx = i % n;
+    onPick(idx);
+    if (loop && Math.floor(i / n) !== mid) {
+      last.current = mid * n + idx;
+      ref.current?.scrollTo?.({ y: (mid * n + idx) * ITEM, animated: false });
+    }
   };
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y } } }], {
     useNativeDriver: true,
     listener: (e: any) => {
       const i = Math.round(e.nativeEvent.contentOffset.y / ITEM);
-      if (i !== last.current && i >= 0 && i < items.length) {
+      if (i !== last.current && i >= 0 && i < total) {
         last.current = i;
         Haptics.selectionAsync().catch(() => {});
       }
@@ -29,8 +40,9 @@ function Col({ t, items, index, onPick, width, align }: any) {
   });
   return (
     <Animated.ScrollView
+      ref={ref}
       style={{ width, height: ITEM * ROWS }}
-      contentOffset={{ x: 0, y: index * ITEM }}
+      contentOffset={{ x: 0, y: start * ITEM }}
       showsVerticalScrollIndicator={false}
       snapToInterval={ITEM}
       decelerationRate="fast"
@@ -44,7 +56,7 @@ function Col({ t, items, index, onPick, width, align }: any) {
       }}
     >
       <View style={{ height: ITEM * 2 }} />
-      {items.map((x: string, i: number) => {
+      {Array.from({ length: total }, (_, i) => items[i % n]).map((x: string, i: number) => {
         const c = i * ITEM;
         const range = [c - ITEM * 2, c - ITEM, c, c + ITEM, c + ITEM * 2];
         const opacity = y.interpolate({ inputRange: range, outputRange: [0.12, 0.4, 1, 0.4, 0.12], extrapolate: 'clamp' });
@@ -84,9 +96,9 @@ export default function TimeWheel({ t, value, onChange }: any) {
     <View key={key} style={{ width: 256, height: ITEM * ROWS, alignItems: 'center', alignSelf: 'center' }}>
       <View pointerEvents="none" style={{ position: 'absolute', top: ITEM * 2, left: 6, right: 6, height: ITEM, borderRadius: 14, backgroundColor: t.accent + '1F', borderWidth: 1, borderColor: t.accent + '40' }} />
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Col t={t} items={HOURS} index={sel.current.h} width={84} align="flex-end" onPick={(i: number) => push({ h: i })} />
+        <Col t={t} items={HOURS} index={sel.current.h} loop width={84} align="flex-end" onPick={(i: number) => push({ h: i })} />
         <Text style={{ width: 14, textAlign: 'center', color: t.text, fontFamily: F.heavy, fontSize: 27, marginTop: -2 }}>:</Text>
-        <Col t={t} items={MINS} index={sel.current.m} width={84} align="flex-start" onPick={(i: number) => push({ m: i })} />
+        <Col t={t} items={MINS} index={sel.current.m} loop width={84} align="flex-start" onPick={(i: number) => push({ m: i })} />
         <Col t={t} items={AMPM} index={sel.current.pm} width={74} align="center" onPick={(i: number) => push({ pm: i })} />
       </View>
     </View>

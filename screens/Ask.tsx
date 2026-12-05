@@ -84,7 +84,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
       const lf = lastOf(feeds, () => true);
       const lp = lastOf(dia, (x) => x.kind === 'pee');
       const lk = lastOf(dia, (x) => x.kind === 'poop');
-      const s8 = new Date(); s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);
+      const s8 = new Date(); s8.setHours(0, 0, 0, 0);
       const since8Oz = feeds.filter((x: any) => x.kind === 'bottle' && x.at >= +s8).reduce((s: number, x: any) => s + x.oz, 0);
       const days: string[] = [];
       for (let i = 0; i < 7; i++) {
@@ -96,7 +96,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
         const sl = slp.reduce((s: number, x: any) => s + Math.max(0, Math.min(x.b, b) - Math.max(x.a, a)), 0);
         days.push(`${day.toLocaleDateString([], { weekday: 'short' })}${i === 0 ? ' (today so far)' : ''}: ${fd.length} feeds, bottle ${Math.round(oz * ML2)}ml, ${dia.filter((x: any) => inD(x.at) && x.kind === 'pee').length} pee, ${dia.filter((x: any) => inD(x.at) && x.kind === 'poop').length} poop, sleep ${Math.round((sl / 3600000) * 10) / 10}h`);
       }
-      const txt = `Use ONLY these numbers for questions about the baby's logs. If something is not here, say you do not have it. ${age}Now: ${nowD.toLocaleString()}. Last feed: ${lf ? agoTxt(lf.at) : 'none'}. Last pee: ${lp ? agoTxt(lp.at) : 'none'}. Last poop: ${lk ? agoTxt(lk.at) : 'none'}. Since 8 AM: bottle ${Math.round(since8Oz * ML2)}ml (${Math.round(since8Oz * 10) / 10}oz). Calendar days, newest first: ${days.join('; ')}.`;
+      const txt = `Use ONLY these numbers for questions about the baby's logs. If something is not here, say you do not have it. ${age}Now: ${nowD.toLocaleString()}. Last feed: ${lf ? agoTxt(lf.at) : 'none'}. Last pee: ${lp ? agoTxt(lp.at) : 'none'}. Last poop: ${lk ? agoTxt(lk.at) : 'none'}. Since midnight: bottle ${Math.round(since8Oz * ML2)}ml (${Math.round(since8Oz * 10) / 10}oz). Calendar days, newest first: ${days.join('; ')}.`;
       return txt.slice(0, 1450);
     } catch (_e) {
       return `${age}Log summary unavailable.`;
