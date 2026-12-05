@@ -825,7 +825,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
   const base = { family_id: familyId, baby_id: baby.id };
-  const [detail, setDetail] = useState<string | null>(null);
+  const [openTotal, setOpenTotal] = useState<string | null>(null);
   const active: Draft[] = entries.filter(isActive);
   const dayStart = Date.now() - 86400000;
   const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
@@ -840,7 +840,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const since8 = dayStart8();
   const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
   const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
-  const detailItems: Draft[] = detail ? entries.filter((e: Draft) => e.kind === detail && (detail === 'sleep' ? (+new Date(e.end ?? e.at) >= dayStart || isActive(e)) : +new Date(e.at) >= since8)) : [];
+  const detailItems: Draft[] = openTotal ? entries.filter((e: Draft) => e.kind === openTotal && (openTotal === 'sleep' ? (+new Date(e.end ?? e.at) >= dayStart || isActive(e)) : +new Date(e.at) >= since8)) : [];
 
   const hr = new Date().getHours();
   const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -978,16 +978,16 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
           <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.feed }}><Text style={{ color: t.sub, fontSize: 12 }}>Last fed</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastFeed ? ago(lastFeed.at) : '—'}</Text></Card>
           <Card t={t} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.pee }}><Text style={{ color: t.sub, fontSize: 12 }}>Last diaper</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{lastDiaper ? ago(lastDiaper.at) : '—'}</Text></Card>
-          <Card t={t} onPress={() => { tap(); setDetail('sleep'); }} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
+          <Card t={t} onPress={() => { tap(); setOpenTotal('sleep'); }} style={{ flex: 1, marginBottom: 0, borderLeftWidth: 6, borderLeftColor: PAL.sleep }}><Text style={{ color: t.sub, fontSize: 12 }}>Slept (24h)</Text><Text style={{ color: t.text, fontFamily: F.bold, marginTop: 4 }}>{fmtDur(Math.round(sleepMin))}</Text></Card>
         </View>
 
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-          <Card t={t} onPress={() => { tap(); setDetail('bottle'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
+          <Card t={t} onPress={() => { tap(); setOpenTotal('bottle'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
             <Text style={{ color: t.sub, fontSize: 11 }}>🍼 Bottle since midnight</Text>
             <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(bottleOz)}</Text>
             <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(bottleOz)}</Text>
           </Card>
-          <Card t={t} onPress={() => { tap(); setDetail('pump'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
+          <Card t={t} onPress={() => { tap(); setOpenTotal('pump'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
             <Text style={{ color: t.sub, fontSize: 11 }}>🥛 Pumped since midnight</Text>
             <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(pumpOz)}</Text>
             <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(pumpOz)}</Text>
@@ -1038,11 +1038,11 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
         ))}
         {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
         {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
-        {detail && (
-          <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetail(null)}>
+        {openTotal && (
+          <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpenTotal(null)}>
             <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 80 }}>
-              <Text style={[s.h1, { color: t.text }]}>{detail === 'bottle' ? '🍼 Bottles since midnight' : detail === 'pump' ? '🥛 Pumped since midnight' : '😴 Sleep, last 24 hours'}</Text>
-              {detail !== 'sleep' ? <Text style={{ color: t.sub, marginBottom: 10 }}>Total: {fmtOzTotal(detail === 'bottle' ? bottleOz : pumpOz)} · {detailItems.length} {detailItems.length === 1 ? 'entry' : 'entries'}</Text> : null}
+              <Text style={[s.h1, { color: t.text }]}>{openTotal === 'bottle' ? '🍼 Bottles since midnight' : openTotal === 'pump' ? '🥛 Pumped since midnight' : '😴 Sleep, last 24 hours'}</Text>
+              {openTotal !== 'sleep' ? <Text style={{ color: t.sub, marginBottom: 10 }}>Total: {fmtOzTotal(openTotal === 'bottle' ? bottleOz : pumpOz)} · {detailItems.length} {detailItems.length === 1 ? 'entry' : 'entries'}</Text> : null}
               {detailItems.map((e: Draft, i: number) => (
                 <Card key={(e.id ?? '') + i} t={t}>
                   <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
@@ -1050,7 +1050,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
                 </Card>
               ))}
               {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
-              <Btn t={t} soft label="Close" onPress={() => setDetail(null)} />
+              <Btn t={t} soft label="Close" onPress={() => setOpenTotal(null)} />
             </ScrollView>
           </Modal>
         )}

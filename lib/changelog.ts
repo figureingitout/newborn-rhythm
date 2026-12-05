@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.23', notes: ['Fixed a crash on the Today screen that came with 0.9.22.'] },
   { v: '0.9.22', notes: ['The day now starts at midnight for bottle and pump totals.', 'Tap Bottle, Pumped or Slept on Today to see the entries behind the total.', 'Time wheel: hours and minutes now loop around.', 'Bottle sheet: add how much for the pee and poop add-ons.'] },
   { v: '0.9.21', notes: ['New: small weather chip by the baby name. Tap it for details and cold, hot, or rain tips.', 'Pick a city or ZIP, or use your phone location.', 'Bottle sheet: pee and poop toggles no longer reset by themselves.'] },
   { v: '0.9.20', notes: ['Time wheel: cleaner, more polished look.', 'Both diaper: clearer labels so it is obvious a pee and a poop are saved.', 'Tap the overdue feeding notice to log a feed.'] },
