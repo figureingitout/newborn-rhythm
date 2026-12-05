@@ -1,0 +1,200 @@
+  return p.join(' · ');
+};
+const dayStart8 = () => {
+  const d = new Date();
+  d.setHours(8, 0, 0, 0);
+  if (+d > Date.now()) d.setDate(d.getDate() - 1);
+  return +d;
+};
+const dayLabel = (d: Date) => {
+=====TODAY 826-875
+  const base = { family_id: familyId, baby_id: baby.id };
+  const active: Draft[] = entries.filter(isActive);
+  const dayStart = Date.now() - 86400000;
+  const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
+  const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind));
+  const lastDiaper = entries.find((e: Draft) => e.kind === 'pee' || e.kind === 'poop');
+  const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
+  const feedHours = lastFeed ? hoursFor(feed, new Date(lastFeed.at)) : feed.hours;
+  const nextAt = lastFeed ? +new Date(lastFeed.at) + feedHours * 3600000 : 0;
+  const nextDiff = Math.round((nextAt - Date.now()) / 60000);
+  const overdue = nextDiff < 0;
+  const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feedHours * 3600000) : 0;
+  const since8 = dayStart8();
+  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+
+  const hr = new Date().getHours();
+  const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+  const ageDays = baby.birth_date ? Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date + 'T12:00:00')) / 86400000)) : null;
+  const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
+
+  const marks: { key: string; emoji: string; text: string }[] = [];
+  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays === d) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old today!' : `${d} days old today!` }); });
+  const reached = [100, 250, 500, 1000, 2000].filter((m) => totalFeeds >= m).pop();
+  if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
+
+  useEffect(() => {
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count }) => setTotalFeeds(count ?? 0));
+  }, [familyId, entries.length]);
+  useEffect(() => {
+    if (!marks.length) return;
+    AsyncStorage.getItem('seen_ms').then((v) => {
+      const seen: string[] = v ? JSON.parse(v) : [];
+      const fresh = marks.filter((m) => !seen.includes(m.key));
+      if (fresh.length) { setParty(true); AsyncStorage.setItem('seen_ms', JSON.stringify([...seen, ...fresh.map((m) => m.key)])).catch(() => {}); }
+    }).catch(() => {});
+  }, [marks.map((m) => m.key).join(',')]);
+  useEffect(() => {
+    if (!undo) return;
+    const id = setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(id);
+  }, [undo]);
+
+  const groups: { title: string; items: Draft[] }[] = [];
+  entries.slice(0, 30).forEach((e: Draft) => {
+    const d = new Date(e.at);
+    const title = `${dayLabel(d)} · ${partOfDay(d.getHours())}`;
+    const g = groups[groups.length - 1];
+    if (g && g.title === title) g.items.push(e); else groups.push({ title, items: [e] });
+  });
+=====ADDONS
+59:type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
+82:  if (e.kind === 'pee') p.push(e.peeAmt && LBL[e.peeAmt]);
+110:const dayStart8 = () => {
+128:  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
+147:    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
+642:  const [sColor, setSColor] = useState<string | null>(null);
+643:  const [sCons, setSCons] = useState<string | null>(null);
+644:  const [sAmt, setSAmt] = useState<string | null>(null);
+646:  const [peeAmt, setPeeAmt] = useState<string | null>(null);
+647:  const [addPee, setAddPee] = useState(false);
+648:  const [addPoop, setAddPoop] = useState(false);
+656:    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
+662:    if (!editing && both && x.kind === 'poop') onSaveRaw({ kind: 'pee', at: x.at, end: null, oz: null, notes: null, peeAmt });
+665:      if (addPee) more.push('pee');
+666:      if (addPoop) more.push('poop');
+686:      stoolColor: kind === 'poop' ? sColor : null, stoolConsist: kind === 'poop' ? sCons : null, stoolAmt: kind === 'poop' ? sAmt : null,
+687:      blood: kind === 'poop' ? blood : false, peeAmt: kind === 'pee' ? peeAmt : null,
+691:  const warn = kind === 'poop' && sColor ? (sColor.split(',').map((c) => COLOR_NOTES[c]).filter(Boolean)[0] ?? null) : null;
+734:              <Pressable onPress={() => { tap(); setAddPee(!addPee); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginRight: 8, marginBottom: 10, backgroundColor: addPee ? PAL.pee : t.line, borderWidth: 2, borderColor: addPee ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💧</Text><Text style={{ color: addPee ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Pee</Text></Pressable>
+735:              <Pressable onPress={() => { tap(); setAddPoop(!addPoop); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 14, borderRadius: 16, marginBottom: 10, backgroundColor: addPoop ? PAL.poop : t.line, borderWidth: 2, borderColor: addPoop ? t.ink : 'transparent' }}><Text style={{ fontSize: 24 }}>💩</Text><Text style={{ color: addPoop ? t.ink : t.text, fontFamily: F.bold, marginTop: 2 }}>Poop</Text></Pressable>
+766:              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{STOOL_COLORS.map(([k, l]) => { const on = (sColor ?? '').split(',').includes(k); return <Chip key={k} t={t} label={l} on={on} onPress={() => { const cur = (sColor ?? '').split(',').filter(Boolean); const nx = on ? cur.filter((c) => c !== k) : [...cur, k]; setSColor(nx.length ? nx.join(',') : null); }} />; })}</View>
+776:              <Opts t={t} items={STOOL_CONSIST} value={sCons} onChange={setSCons} />
+780:              <Opts t={t} items={SIZES} value={sAmt} onChange={setSAmt} />
+794:            <Opts t={t} items={PEE_AMTS} value={peeAmt} onChange={setPeeAmt} />
+838:  const since8 = dayStart8();
+839:  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+840:  const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+=====ASK 80-95
+      const dia = ((d as any).data ?? []).map((x: any) => ({ at: +new Date(x.logged_at), kind: x.kind }));
+      const slp = ((z as any).data ?? []).map((x: any) => ({ a: +new Date(x.started_at), b: x.ended_at ? +new Date(x.ended_at) : Math.min(Date.now(), +new Date(x.started_at) + 18 * 3600000) }));
+      const agoTxt = (ms: number) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
+      const lastOf = (arr: any[], fn: (x: any) => boolean) => arr.filter(fn).sort((p, q) => q.at - p.at)[0];
+      const lf = lastOf(feeds, () => true);
+      const lp = lastOf(dia, (x) => x.kind === 'pee');
+      const lk = lastOf(dia, (x) => x.kind === 'poop');
+      const s8 = new Date(); s8.setHours(8, 0, 0, 0); if (+s8 > Date.now()) s8.setDate(s8.getDate() - 1);
+      const since8Oz = feeds.filter((x: any) => x.kind === 'bottle' && x.at >= +s8).reduce((s: number, x: any) => s + x.oz, 0);
+      const days: string[] = [];
+      for (let i = 0; i < 7; i++) {
+        const day = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - i);
+        const a = +day, b = a + 86400000;
+        const inD = (t: number) => t >= a && t < b;
+        const fd = feeds.filter((x: any) => inD(x.at));
+        const oz = fd.filter((x: any) => x.kind === 'bottle').reduce((s: number, x: any) => s + x.oz, 0);
+=====TIMEWHEEL
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { F } from '../lib/ui';
+import { logTime } from '../lib/timeLog';
+
+const ITEM = 44;
+const ROWS = 5;
+const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const MINS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+const AMPM = ['AM', 'PM'];
+
+function Col({ t, items, index, onPick, width, align }: any) {
+  const y = useRef(new Animated.Value(index * ITEM)).current;
+  const last = useRef(index);
+  const done = (v: number) => {
+    const i = Math.max(0, Math.min(items.length - 1, Math.round(v / ITEM)));
+    onPick(i);
+  };
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y } } }], {
+    useNativeDriver: true,
+    listener: (e: any) => {
+      const i = Math.round(e.nativeEvent.contentOffset.y / ITEM);
+      if (i !== last.current && i >= 0 && i < items.length) {
+        last.current = i;
+        Haptics.selectionAsync().catch(() => {});
+      }
+    },
+  });
+  return (
+    <Animated.ScrollView
+      style={{ width, height: ITEM * ROWS }}
+      contentOffset={{ x: 0, y: index * ITEM }}
+      showsVerticalScrollIndicator={false}
+      snapToInterval={ITEM}
+      decelerationRate="fast"
+      nestedScrollEnabled
+      scrollEventThrottle={16}
+      onScroll={onScroll}
+      onMomentumScrollEnd={(e) => done(e.nativeEvent.contentOffset.y)}
+      onScrollEndDrag={(e) => {
+        const v = e.nativeEvent.velocity;
+        if (!v || Math.abs(v.y) < 0.05) done(e.nativeEvent.contentOffset.y);
+      }}
+    >
+      <View style={{ height: ITEM * 2 }} />
+      {items.map((x: string, i: number) => {
+        const c = i * ITEM;
+        const range = [c - ITEM * 2, c - ITEM, c, c + ITEM, c + ITEM * 2];
+        const opacity = y.interpolate({ inputRange: range, outputRange: [0.12, 0.4, 1, 0.4, 0.12], extrapolate: 'clamp' });
+        const scale = y.interpolate({ inputRange: range, outputRange: [0.78, 0.9, 1, 0.9, 0.78], extrapolate: 'clamp' });
+        return (
+          <Animated.View key={i} style={{ height: ITEM, justifyContent: 'center', alignItems: align, paddingHorizontal: 12, opacity, transform: [{ scale }] }}>
+            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 27 }}>{x}</Text>
+          </Animated.View>
+        );
+      })}
+      <View style={{ height: ITEM * 2 }} />
+    </Animated.ScrollView>
+  );
+}
+
+const pick = (d: Date) => ({ h: (d.getHours() % 12 || 12) - 1, m: d.getMinutes(), pm: d.getHours() >= 12 ? 1 : 0 });
+
+export default function TimeWheel({ t, value, onChange }: any) {
+  const v: Date = value instanceof Date && !isNaN(+value) ? value : new Date();
+  const sel = useRef(pick(v));
+  const mine = useRef<number | null>(null);
+  const [key, setKey] = useState(0);
+  useEffect(() => {
+    if (mine.current !== null && mine.current === +v) return;
+    sel.current = pick(v);
+    setKey((k) => k + 1);
+  }, [+v]);
+  const push = (patch: any) => {
+    const n = { ...sel.current, ...patch };
+    sel.current = n;
+    const hh = ((n.h + 1) % 12) + (n.pm ? 12 : 0);
+    mine.current = +new Date(v.getFullYear(), v.getMonth(), v.getDate(), hh, n.m);
+    logTime('wheel ' + (n.h + 1) + ':' + n.m + (n.pm ? ' PM' : ' AM'));
+    onChange((p: Date) => new Date(p.getFullYear(), p.getMonth(), p.getDate(), hh, n.m));
+  };
+  return (
+    <View key={key} style={{ width: 256, height: ITEM * ROWS, alignItems: 'center', alignSelf: 'center' }}>
+      <View pointerEvents="none" style={{ position: 'absolute', top: ITEM * 2, left: 6, right: 6, height: ITEM, borderRadius: 14, backgroundColor: t.accent + '1F', borderWidth: 1, borderColor: t.accent + '40' }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Col t={t} items={HOURS} index={sel.current.h} width={84} align="flex-end" onPick={(i: number) => push({ h: i })} />
+        <Text style={{ width: 14, textAlign: 'center', color: t.text, fontFamily: F.heavy, fontSize: 27, marginTop: -2 }}>:</Text>
+        <Col t={t} items={MINS} index={sel.current.m} width={84} align="flex-start" onPick={(i: number) => push({ m: i })} />
+        <Col t={t} items={AMPM} index={sel.current.pm} width={74} align="center" onPick={(i: number) => push({ pm: i })} />
+      </View>
+    </View>
+  );
+}
