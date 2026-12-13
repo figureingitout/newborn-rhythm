@@ -1067,9 +1067,19 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   );
 }
 
+const SUPPORT_EMAIL = '';
+const PRIVACY_URL = '';
+const TERMS_URL = '';
+
 function Community({ t }: { t: T }) {
   const [posts, setPosts] = useState<any[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [agreed, setAgreed] = useState<boolean | null>(null);
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => {
+    SecureStore.getItemAsync('community_terms_ok').then((v) => setAgreed(v === '1')).catch(() => setAgreed(false));
+    supabase.auth.getUser().then(({ data }) => setMe(data.user?.id ?? null)).catch(() => {});
+  }, []);
   const [body, setBody] = useState('');
   const load = useCallback(async () => {
     const { data } = await supabase.from('posts').select('id, body, author_id, created_at').order('created_at', { ascending: false }).limit(50);
@@ -1090,11 +1100,27 @@ function Community({ t }: { t: T }) {
     if (error) return Alert.alert('Error', error.message);
     setBody(''); load();
   };
-  const report = (id: string) => Alert.alert('Report this post?', '', [
+  const sendReport = async (id: string, reason: string) => {
+    const { error } = await supabase.from('reports').insert({ post_id: id, reason });
+    if (error) return Alert.alert('Could not send the report', error.message);
+    setPosts((p) => p.filter((x: any) => x.id !== id));
+    Alert.alert('Thank you', 'The post is hidden now and we will review it within 24 hours.');
+  };
+  const report = (id: string) => Alert.alert('Report this post', 'Why are you reporting it?', [
+    { text: 'Spam', onPress: () => sendReport(id, 'spam') },
+    { text: 'Harassment or hate', onPress: () => sendReport(id, 'harassment or hate') },
+    { text: 'Inappropriate or unsafe', onPress: () => sendReport(id, 'inappropriate or unsafe') },
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Report', style: 'destructive', onPress: async () => { await supabase.from('reports').insert({ post_id: id, reason: 'reported by user' }); Alert.alert('Thanks, we will review it.'); } },
   ]);
-  const block = async (uid: string) => { await supabase.from('blocks').insert({ blocked_id: uid }); load(); };
+  const block = (uid: string) => Alert.alert('Block this person?', 'You will no longer see their posts.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Block', style: 'destructive', onPress: async () => {
+      const { error } = await supabase.from('blocks').insert({ blocked_id: uid });
+      if (error && (error as any).code !== '23505') return Alert.alert('Could not block', error.message);
+      setPosts((p) => p.filter((x: any) => x.author_id !== uid));
+      Alert.alert('Blocked', 'You will not see their posts again.');
+    } },
+  ]);
   return (
     <FlatList {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }} data={posts} keyExtractor={(i) => i.id}
       ListEmptyComponent={<Empty t={t} emoji="💜" title="No posts yet" body="Be the first to share a tip or ask for support." />}
@@ -1102,8 +1128,20 @@ function Community({ t }: { t: T }) {
         <Text style={[s.h1, { color: t.text }]}>Community</Text>
         <TipCard t={t} />
         <Text style={{ color: t.sub, marginBottom: 8 }}>Share what you learned. Posts show only a username (or Anonymous parent). Do not post your baby's full name, photos or location. Set your username in Settings.</Text>
-        <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
-        <Btn t={t} label="Post" onPress={post} />
+        {agreed ? (
+          <View>
+            <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
+            <Btn t={t} label="Post" onPress={post} />
+          </View>
+        ) : (
+          <Card t={t}>
+            <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 6 }}>Community rules</Text>
+            <Text style={{ color: t.sub, marginBottom: 10 }}>There is no tolerance for hateful, harassing, sexual, violent or unsafe content, or for sharing personal details about children. Posts that break the rules are removed and people who keep breaking them are banned. You can report or block anyone. Reports are reviewed within 24 hours.</Text>
+            {TERMS_URL ? <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ color: t.accent, fontFamily: F.bold, marginBottom: 10 }}>Read the full terms ›</Text></Pressable> : null}
+            <Btn t={t} label="I agree" onPress={async () => { try { await SecureStore.setItemAsync('community_terms_ok', '1'); } catch {} setAgreed(true); }} />
+          </Card>
+        )}
+        {SUPPORT_EMAIL ? <Pressable onPress={() => Linking.openURL('mailto:' + SUPPORT_EMAIL)}><Text style={{ color: t.accent, marginTop: 8 }}>Report a problem: {SUPPORT_EMAIL}</Text></Pressable> : null}
         <View style={{ height: 14 }} />
       </View>}
       renderItem={({ item }) => (
@@ -1112,8 +1150,14 @@ function Community({ t }: { t: T }) {
           <Text style={{ color: t.text, lineHeight: 21 }}>{item.body}</Text>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <Text style={{ color: t.sub, fontSize: 12 }}>{ago(item.created_at)}</Text>
-            <Pressable onPress={() => report(item.id)}><Text style={{ color: t.accent, fontSize: 12 }}>Report</Text></Pressable>
-            <Pressable onPress={() => block(item.author_id)}><Text style={{ color: t.accent, fontSize: 12 }}>Block</Text></Pressable>
+            {item.author_id === me ? (
+              <Pressable onPress={async () => { const { error } = await supabase.from('posts').delete().eq('id', item.id); if (error) return Alert.alert('Could not delete', error.message); setPosts((p) => p.filter((x: any) => x.id !== item.id)); }}><Text style={{ color: t.accent, fontSize: 12 }}>Delete</Text></Pressable>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 16 }}>
+                <Pressable onPress={() => report(item.id)}><Text style={{ color: t.accent, fontSize: 12 }}>Report</Text></Pressable>
+                <Pressable onPress={() => block(item.author_id)}><Text style={{ color: t.accent, fontSize: 12 }}>Block</Text></Pressable>
+              </View>
+            )}
           </View>
         </Card>
       )} />
@@ -1161,6 +1205,18 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
     if (!(h >= 0.5 && h <= 12)) return Alert.alert('Enter a number from 0.5 to 12');
     setFeed({ ...feed, hours: h }); setCustom(''); tap();
   };
+  const deleteAccount = () => Alert.alert('Delete your account?', 'This permanently deletes your login and your Community posts. If you are the only person in your family, all logged baby data is deleted too. If your partner is still in the family, their data stays.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Continue', style: 'destructive', onPress: () => Alert.alert('This cannot be undone', 'Delete your account forever?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete forever', style: 'destructive', onPress: async () => {
+        const { error } = await supabase.rpc('delete_my_account');
+        if (error) return Alert.alert('Could not delete', error.message);
+        try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
+        await supabase.auth.signOut({ scope: 'local' });
+      } },
+    ]) },
+  ]);
   const saveUname = async (clear?: boolean) => {
     const v = clear ? '' : uname.trim();
     if (v && !/^[A-Za-z0-9_]{3,20}$/.test(v)) return Alert.alert('Username', 'Use 3 to 20 letters, numbers or underscores. No spaces, no email addresses.');
@@ -1268,6 +1324,11 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
 
       <View style={{ height: 20 }} />
       <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
+      <View style={{ height: 10 }} />
+      <Btn t={t} soft label="Delete my account" onPress={deleteAccount} />
+      {PRIVACY_URL ? <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 14, fontFamily: F.bold }}>Privacy policy</Text></Pressable> : null}
+      {TERMS_URL ? <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Terms and community rules</Text></Pressable> : null}
+      {SUPPORT_EMAIL ? <Pressable onPress={() => Linking.openURL('mailto:' + SUPPORT_EMAIL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Contact support</Text></Pressable> : null}
       <Text style={{ color: t.sub, textAlign: 'center', marginTop: 16, fontSize: 12 }}>Newborn Rhythm version {VERSION}</Text>
       <Pressable onPress={() => { tap(); setShowLog(!showLog); }} hitSlop={10}>
         <Text style={{ color: t.sub, textAlign: 'center', marginTop: 12, fontSize: 11, opacity: 0.7 }}>{showLog ? 'Hide version history' : 'Version history'}</Text>
