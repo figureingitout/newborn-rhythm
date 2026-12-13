@@ -1067,7 +1067,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   );
 }
 
-const SUPPORT_EMAIL = 'jmiller.8@hotmail.com';
+const SUPPORT_EMAIL = 'builtbycommonsense@gmail.com';
 const PRIVACY_URL = 'https://figureingitout.github.io/newborn-rhythm-legal/';
 const TERMS_URL = 'https://figureingitout.github.io/newborn-rhythm-legal/terms.html';
 
