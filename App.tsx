@@ -25,6 +25,7 @@ import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
 import BabyProfile from './screens/BabyProfile';
+import { currentAgeNote } from './lib/milestones';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -821,6 +822,9 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const [refreshing, setRefreshing] = useState(false);
   const [totalFeeds, setTotalFeeds] = useState(0);
   const [party, setParty] = useState(false);
+  const [gone, setGone] = useState<string[]>([]);
+  useEffect(() => { AsyncStorage.getItem('gone_ms').then((v) => { if (v) setGone(JSON.parse(v)); }).catch(() => {}); }, []);
+  const dismiss = (k: string) => { const n = [...gone, k]; setGone(n); AsyncStorage.setItem('gone_ms', JSON.stringify(n)).catch(() => {}); };
   const [undo, setUndo] = useState<Draft | null>(null);
   const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
@@ -849,7 +853,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
 
   const marks: { key: string; emoji: string; text: string }[] = [];
   if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays === d) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old today!' : `${d} days old today!` }); });
-  const reached = [100, 250, 500, 1000, 2000].filter((m) => totalFeeds >= m).pop();
+  const reached = [100, 150, 250, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000].filter((m) => totalFeeds >= m).pop();
   if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
 
   useEffect(() => {
@@ -937,12 +941,21 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           </View>
         </View>
 
-        {marks.map((m) => (
-          <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
-            <Text style={{ color: t.text, fontFamily: F.bold, flex: 1 }}>{m.text}</Text>
-          </Card>
-        ))}
+        {marks.filter((m) => !gone.includes(m.key)).map((m) => {
+          const note = m.key.startsWith('age') && baby.birth_date ? currentAgeNote(baby.birth_date + 'T12:00:00')?.body : null;
+          return (
+            <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.text, fontFamily: F.bold }}>{m.text}</Text>
+                {note ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 4 }}>{note}</Text> : null}
+              </View>
+              <Pressable onPress={() => { tap(); dismiss(m.key); }} hitSlop={12}>
+                <Ionicons name="close" size={20} color={t.sub} />
+              </Pressable>
+            </Card>
+          );
+        })}
 
         {active.map((e, i) => (
           <Pulse key={(e.id ?? '') + i} style={[s.card, { backgroundColor: META[e.kind].color, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
