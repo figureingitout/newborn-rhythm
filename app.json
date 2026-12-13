@@ -45,7 +45,8 @@
         {
           "locationWhenInUsePermission": "Newborn Rhythm uses your approximate location to show the weather for your baby's day."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "eas": {
