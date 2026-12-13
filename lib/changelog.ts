@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.28', notes: ['You can add a photo to any log entry. Take one or choose one from your library.'] },
   { v: '0.9.27', notes: ['Reports: the bottle total shows the average per day in Week and Month, and in the shared summary.', 'Doctor visits: tap a saved visit to edit its weight, length and head size.', 'Milestone banners can be dismissed, show a short what-to-expect note, and keep going past 100 feeds.', 'The Community name setting is hidden for now.'] },
   { v: '0.9.26', notes: ['Changed the support email address.'] },
   { v: '0.9.25', notes: ['Added links to the privacy policy, terms and support email in Settings and Community.'] },

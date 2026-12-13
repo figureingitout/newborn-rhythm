@@ -26,6 +26,7 @@ import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
 import BabyProfile from './screens/BabyProfile';
 import { currentAgeNote } from './lib/milestones';
+import { LogPhoto, LogThumb } from './lib/logPhoto';
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -57,7 +58,7 @@ function useTheme(mode: Mode, appearance?: string) {
 type T = ReturnType<typeof useTheme>;
 
 type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
+type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null; photoPath?: string | null };
 const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
   nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
   nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
@@ -123,12 +124,13 @@ const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 
 
 function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
   const n = x.notes && x.notes.trim() ? x.notes.trim() : null;
-  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, feed_type: x.feedType ?? null } };
-  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, feed_type: 'breast_milk' } };
-  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
-  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
-  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
-  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
+  const ph = x.photoPath ?? null;
+  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, photo_path: ph, feed_type: x.feedType ?? null } };
+  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, photo_path: ph, feed_type: 'breast_milk' } };
+  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, photo_path: ph, pee_amount: x.peeAmt ?? null } };
+  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, photo_path: ph, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
+  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n, photo_path: ph } };
+  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n, photo_path: ph } };
 }
 
 function useLogs(familyId: string | null) {
@@ -143,10 +145,10 @@ function useLogs(familyId: string | null) {
       supabase.from('sleeps').select('*').eq('family_id', familyId).gte('started_at', since),
     ]);
     const out: Draft[] = [];
-    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, feedType: x.feed_type ?? null }));
-    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
-    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
-    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
+    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, photoPath: x.photo_path ?? null, feedType: x.feed_type ?? null }));
+    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, photoPath: x.photo_path ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
+    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, photoPath: x.photo_path ?? null }));
+    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null, photoPath: x.photo_path ?? null }));
     out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
     setEntries(out);
   }, [familyId]);
@@ -632,12 +634,13 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   );
 }
 
-function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
+function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { familyId: string; t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>('bottle');
   const [at, setAt] = useState(new Date());
   const [dur, setDur] = useState('');
   const [amt, setAmt] = useState('');
   const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
   const [feedType, setFeedType] = useState<string | null>(null);
   const [sColor, setSColor] = useState<string | null>(null);
   const [sCons, setSCons] = useState<string | null>(null);
@@ -651,7 +654,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
     if (!draft) return;
     setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
     setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
-    setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
+    setNote(draft.notes ?? ''); setPhoto(draft.photoPath ?? null); setFeedType(draft.feedType ?? null);
     setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
     setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
   }, [draft?.id, draft?.at, draft?.kind]);
@@ -680,7 +683,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
     onSave({
-      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null,
+      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null, photoPath: photo,
       oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null,
       feedType: kind === 'bottle' ? feedType : null,
       stoolColor: kind === 'poop' ? sColor : null, stoolConsist: kind === 'poop' ? sCons : null, stoolAmt: kind === 'poop' ? sAmt : null,
@@ -807,6 +810,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
         <Card t={t}>
           <Text style={sec}>Note</Text>
           <Input t={t} style={{ height: 90, textAlignVertical: 'top', backgroundColor: t.line, marginBottom: 0 }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
+          <LogPhoto t={t} familyId={familyId} path={photo} onChange={setPhoto} />
         </Card>
         <Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} />
         <View style={{ height: 10 }} />
@@ -1038,6 +1042,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
                       {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
                       {extra(e) ? <Text style={{ color: t.sub, fontSize: 13 }}>{extra(e)}</Text> : null}
                       {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
+                      {e.photoPath ? <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><LogThumb path={e.photoPath} size={56} /></View> : null}
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
@@ -1060,6 +1065,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
                 <Card key={(e.id ?? '') + i} t={t}>
                   <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
                   {e.notes ? <Text style={{ color: t.sub, marginTop: 2 }}>{e.notes}</Text> : null}
+                  {e.photoPath ? <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><LogThumb path={e.photoPath} size={56} /></View> : null}
                 </Card>
               ))}
               {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
@@ -1067,7 +1073,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             </ScrollView>
           </Modal>
         )}
-        <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
+        <EntryModal familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
       </ScrollView>
       {undo && (
         <View style={{ position: 'absolute', left: 16, right: 70, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
