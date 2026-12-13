@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.25', notes: ['Added links to the privacy policy, terms and support email in Settings and Community.'] },
   { v: '0.9.24', notes: ['You can delete your account from Settings.', 'Community: report with a reason, block with a confirmation, delete your own posts, and agree to the community rules before posting.', 'Posts with blocked words are rejected, and reported posts are hidden right away.'] },
   { v: '0.9.23', notes: ['Fixed a crash on the Today screen that came with 0.9.22.'] },
   { v: '0.9.22', notes: ['The day now starts at midnight for bottle and pump totals.', 'Tap Bottle, Pumped or Slept on Today to see the entries behind the total.', 'Time wheel: hours and minutes now loop around.', 'Bottle sheet: add how much for the pee and poop add-ons.'] },

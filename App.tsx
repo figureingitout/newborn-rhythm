@@ -1067,9 +1067,9 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   );
 }
 
-const SUPPORT_EMAIL = '';
-const PRIVACY_URL = '';
-const TERMS_URL = '';
+const SUPPORT_EMAIL = 'jmiller.8@hotmail.com';
+const PRIVACY_URL = 'https://figureingitout.github.io/newborn-rhythm-legal/';
+const TERMS_URL = 'https://figureingitout.github.io/newborn-rhythm-legal/terms.html';
 
 function Community({ t }: { t: T }) {
   const [posts, setPosts] = useState<any[]>([]);
