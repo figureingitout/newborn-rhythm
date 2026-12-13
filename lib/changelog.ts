@@ -1,4 +1,7 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.31', notes: ['Replacing or removing a log photo now deletes the old file when you save.'] },
+  { v: '0.9.30', notes: ['Deleting your account now also removes your family\'s photos when you are the only member.'] },
+  { v: '0.9.29', notes: ['Age milestone banners now stay for three days instead of one.'] },
   { v: '0.9.28', notes: ['You can add a photo to any log entry. Take one or choose one from your library.'] },
   { v: '0.9.27', notes: ['Reports: the bottle total shows the average per day in Week and Month, and in the shared summary.', 'Doctor visits: tap a saved visit to edit its weight, length and head size.', 'Milestone banners can be dismissed, show a short what-to-expect note, and keep going past 100 feeds.', 'The Community name setting is hidden for now.'] },
   { v: '0.9.26', notes: ['Changed the support email address.'] },

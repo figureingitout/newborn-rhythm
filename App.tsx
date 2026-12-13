@@ -682,6 +682,7 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveR
     logTime('save at=' + at.toLocaleString());
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
+    if (draft.photoPath && draft.photoPath !== photo) supabase.storage.from('baby-photos').remove([draft.photoPath]).catch(() => {}); // photo-clean
     onSave({
       ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null, photoPath: photo,
       oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null,
@@ -856,7 +857,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
 
   const marks: { key: string; emoji: string; text: string }[] = [];
-  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays === d) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old today!' : `${d} days old today!` }); });
+  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays >= d && ageDays <= d + 2) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old!' : `${d} days old!` }); });
   const reached = [100, 150, 250, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000].filter((m) => totalFeeds >= m).pop();
   if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
 
@@ -1229,6 +1230,19 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
     { text: 'Continue', style: 'destructive', onPress: () => Alert.alert('This cannot be undone', 'Delete your account forever?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete forever', style: 'destructive', onPress: async () => {
+        try {
+          const { data: mem } = await supabase.from('family_members').select('user_id').eq('family_id', familyId);
+          if (mem && mem.length <= 1) {
+            const gather = async (p: string): Promise<string[]> => {
+              const { data: fl } = await supabase.storage.from('baby-photos').list(p, { limit: 1000 });
+              let out: string[] = [];
+              for (const x of fl ?? []) { if (x.id) out.push(p + '/' + x.name); else out = out.concat(await gather(p + '/' + x.name)); }
+              return out;
+            };
+            const all = await gather(familyId);
+            if (all.length) await supabase.storage.from('baby-photos').remove(all);
+          }
+        } catch {}
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return Alert.alert('Could not delete', error.message);
         try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
