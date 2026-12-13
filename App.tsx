@@ -1269,6 +1269,8 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       <Text style={[s.h2, { color: t.text }]}>Family</Text>
       <FamilyCard t={t} familyId={familyId} />
 
+        {/* community-hidden */}
+        {false && (<View>
       <Text style={[s.h2, { color: t.text }]}>Community name</Text>
       <Card t={t}>
         <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 6 }}>{curUname ? `Your username: ${curUname}` : 'No username set (you appear as Anonymous parent)'}</Text>
@@ -1278,6 +1280,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         {curUname ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Go back to Anonymous" onPress={() => saveUname(true)} /></View> : null}
       </Card>
 
+        </View>)}
       <Text style={[s.h2, { color: t.text }]}>Feeding reminder</Text>
       <Card t={t}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

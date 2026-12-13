@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.27', notes: ['Reports: the bottle total shows the average per day in Week and Month, and in the shared summary.', 'Doctor visits: tap a saved visit to edit its weight, length and head size.', 'Milestone banners can be dismissed, show a short what-to-expect note, and keep going past 100 feeds.', 'The Community name setting is hidden for now.'] },
   { v: '0.9.26', notes: ['Changed the support email address.'] },
   { v: '0.9.25', notes: ['Added links to the privacy policy, terms and support email in Settings and Community.'] },
   { v: '0.9.24', notes: ['You can delete your account from Settings.', 'Community: report with a reason, block with a confirmation, delete your own posts, and agree to the community rules before posting.', 'Posts with blocked words are rejected, and reported posts are hidden right away.'] },
