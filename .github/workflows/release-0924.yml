@@ -1,0 +1,164 @@
+name: Release 0.9.24 store readiness
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0924.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-0924
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply 0.9.24 edits
+        run: |
+          cat > edit.py <<'PY'
+          import pathlib
+
+          def swap(s, old, new):
+              assert s.count(old) == 1, 'Expected one match: ' + old[:90]
+              return s.replace(old, new, 1)
+
+          a = pathlib.Path('App.tsx'); s = a.read_text()
+
+          consts = """const SUPPORT_EMAIL = '';
+          const PRIVACY_URL = '';
+          const TERMS_URL = '';
+
+          """
+          consts = consts.replace('          ', '')
+          s = swap(s, "function Community({ t }: { t: T }) {\n", consts + "function Community({ t }: { t: T }) {\n")
+
+          state = """  const [names, setNames] = useState<Record<string, string>>({});
+            const [agreed, setAgreed] = useState<boolean | null>(null);
+            const [me, setMe] = useState<string | null>(null);
+            useEffect(() => {
+              SecureStore.getItemAsync('community_terms_ok').then((v) => setAgreed(v === '1')).catch(() => setAgreed(false));
+              supabase.auth.getUser().then(({ data }) => setMe(data.user?.id ?? null)).catch(() => {});
+            }, []);
+          """
+          state = state.replace('\n            ', '\n  ').replace('\n          ', '\n')
+          s = swap(s, "  const [names, setNames] = useState<Record<string, string>>({});\n", state)
+
+          i0 = s.index("  const report = (id: string) => Alert.alert('Report this post?'")
+          assert s.count("const report = (id: string)") == 1
+          i1 = s.index("  const block = async (uid: string) => {", i0)
+          i2 = s.index("\n", i1) + 1
+          newfn = """  const sendReport = async (id: string, reason: string) => {
+              const { error } = await supabase.from('reports').insert({ post_id: id, reason });
+              if (error) return Alert.alert('Could not send the report', error.message);
+              setPosts((p) => p.filter((x: any) => x.id !== id));
+              Alert.alert('Thank you', 'The post is hidden now and we will review it within 24 hours.');
+            };
+            const report = (id: string) => Alert.alert('Report this post', 'Why are you reporting it?', [
+              { text: 'Spam', onPress: () => sendReport(id, 'spam') },
+              { text: 'Harassment or hate', onPress: () => sendReport(id, 'harassment or hate') },
+              { text: 'Inappropriate or unsafe', onPress: () => sendReport(id, 'inappropriate or unsafe') },
+              { text: 'Cancel', style: 'cancel' },
+            ]);
+            const block = (uid: string) => Alert.alert('Block this person?', 'You will no longer see their posts.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Block', style: 'destructive', onPress: async () => {
+                const { error } = await supabase.from('blocks').insert({ blocked_id: uid });
+                if (error && (error as any).code !== '23505') return Alert.alert('Could not block', error.message);
+                setPosts((p) => p.filter((x: any) => x.author_id !== uid));
+                Alert.alert('Blocked', 'You will not see their posts again.');
+              } },
+            ]);
+          """
+          newfn = newfn.replace('\n            ', '\n  ').replace('\n          ', '\n')
+          s = s[:i0] + newfn + s[i2:]
+
+          old_in = """        <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
+                  <Btn t={t} label="Post" onPress={post} />
+          """
+          old_in = old_in.replace('\n                  ', '\n        ').rstrip(' ')
+          new_in = """        {agreed ? (
+                    <View>
+                      <Input t={t} style={{ height: 80 }} multiline placeholder="Share a tip or ask for support" value={body} onChangeText={setBody} />
+                      <Btn t={t} label="Post" onPress={post} />
+                    </View>
+                  ) : (
+                    <Card t={t}>
+                      <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 6 }}>Community rules</Text>
+                      <Text style={{ color: t.sub, marginBottom: 10 }}>There is no tolerance for hateful, harassing, sexual, violent or unsafe content, or for sharing personal details about children. Posts that break the rules are removed and people who keep breaking them are banned. You can report or block anyone. Reports are reviewed within 24 hours.</Text>
+                      {TERMS_URL ? <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ color: t.accent, fontFamily: F.bold, marginBottom: 10 }}>Read the full terms ›</Text></Pressable> : null}
+                      <Btn t={t} label="I agree" onPress={async () => { try { await SecureStore.setItemAsync('community_terms_ok', '1'); } catch {} setAgreed(true); }} />
+                    </Card>
+                  )}
+                  {SUPPORT_EMAIL ? <Pressable onPress={() => Linking.openURL('mailto:' + SUPPORT_EMAIL)}><Text style={{ color: t.accent, marginTop: 8 }}>Report a problem: {SUPPORT_EMAIL}</Text></Pressable> : null}
+          """
+          new_in = new_in.replace('\n                  ', '\n        ').rstrip(' ')
+          s = swap(s, old_in, new_in)
+
+          old_btn = """            <Pressable onPress={() => report(item.id)}><Text style={{ color: t.accent, fontSize: 12 }}>Report</Text></Pressable>
+                      <Pressable onPress={() => block(item.author_id)}><Text style={{ color: t.accent, fontSize: 12 }}>Block</Text></Pressable>
+          """
+          old_btn = old_btn.replace('\n                      ', '\n            ').rstrip(' ')
+          new_btn = """            {item.author_id === me ? (
+                        <Pressable onPress={async () => { const { error } = await supabase.from('posts').delete().eq('id', item.id); if (error) return Alert.alert('Could not delete', error.message); setPosts((p) => p.filter((x: any) => x.id !== item.id)); }}><Text style={{ color: t.accent, fontSize: 12 }}>Delete</Text></Pressable>
+                      ) : (
+                        <View style={{ flexDirection: 'row', gap: 16 }}>
+                          <Pressable onPress={() => report(item.id)}><Text style={{ color: t.accent, fontSize: 12 }}>Report</Text></Pressable>
+                          <Pressable onPress={() => block(item.author_id)}><Text style={{ color: t.accent, fontSize: 12 }}>Block</Text></Pressable>
+                        </View>
+                      )}
+          """
+          new_btn = new_btn.replace('\n                      ', '\n            ').rstrip(' ')
+          s = swap(s, old_btn, new_btn)
+
+          delfn = """  const deleteAccount = () => Alert.alert('Delete your account?', 'This permanently deletes your login and your Community posts. If you are the only person in your family, all logged baby data is deleted too. If your partner is still in the family, their data stays.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Continue', style: 'destructive', onPress: () => Alert.alert('This cannot be undone', 'Delete your account forever?', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete forever', style: 'destructive', onPress: async () => {
+                  const { error } = await supabase.rpc('delete_my_account');
+                  if (error) return Alert.alert('Could not delete', error.message);
+                  try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
+                  await supabase.auth.signOut({ scope: 'local' });
+                } },
+              ]) },
+            ]);
+          """
+          delfn = delfn.replace('\n            ', '\n  ').replace('\n          ', '\n')
+          s = swap(s, "  const saveUname = async (clear?: boolean) => {\n", delfn + "  const saveUname = async (clear?: boolean) => {\n")
+
+          old_so = "      <Btn t={t} soft label=\"Sign out\" onPress={() => supabase.auth.signOut()} />\n"
+          new_so = old_so + """      <View style={{ height: 10 }} />
+                <Btn t={t} soft label="Delete my account" onPress={deleteAccount} />
+                {PRIVACY_URL ? <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 14, fontFamily: F.bold }}>Privacy policy</Text></Pressable> : null}
+                {TERMS_URL ? <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Terms and community rules</Text></Pressable> : null}
+                {SUPPORT_EMAIL ? <Pressable onPress={() => Linking.openURL('mailto:' + SUPPORT_EMAIL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Contact support</Text></Pressable> : null}
+          """
+          new_so = new_so.replace('\n                ', '\n      ').rstrip(' ')
+          s = swap(s, old_so, new_so)
+          a.write_text(s)
+
+          jj = pathlib.Path('app.json'); y = jj.read_text()
+          jj.write_text(swap(y, '"version": "0.9.23"', '"version": "0.9.24"'))
+          c = pathlib.Path('lib/changelog.ts'); h = c.read_text()
+          header = 'export const CHANGELOG: { v: string; notes: string[] }[] = ['
+          assert h.count(header) == 1 and "v: '0.9.24'" not in h, 'changelog'
+          note = "\n  { v: '0.9.24', notes: ['You can delete your account from Settings.', 'Community: report with a reason, block with a confirmation, delete your own posts, and agree to the community rules before posting.', 'Posts with blocked words are rejected, and reported posts are hidden right away.'] },"
+          c.write_text(h.replace(header, header + note, 1))
+          PY
+          python3 edit.py
+          rm edit.py
+      - name: Commit release
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add App.tsx app.json lib/changelog.ts
+          git commit -m 'v0.9.24: account deletion and Community safety for App Store'
+          git push origin HEAD:main
+      - name: Start iOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ios-unsigned.yml --ref main -f version=0.9.24
