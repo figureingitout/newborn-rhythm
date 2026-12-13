@@ -13,7 +13,10 @@
     },
     "ios": {
       "bundleIdentifier": "com.figureingitout.newbornrhythm",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "plugins": [
       "expo-notifications",
@@ -43,6 +46,11 @@
           "locationWhenInUsePermission": "Newborn Rhythm uses your approximate location to show the weather for your baby's day."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "53ba5e8d-f60a-435e-83f8-cf6becb9dc92"
+      }
+    }
   }
 }
