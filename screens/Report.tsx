@@ -90,7 +90,7 @@ export default function Report({ t, familyId }: any) {
   const share = () => Share.share({ message: [
     `Newborn report: ${label}`,
     `Feeds: ${totFeeds} (${nurse} nursing, ${bottles} bottle)${mode === 'day' ? '' : `, about ${r1(avg(totFeeds))}${per}`}`,
-    `Bottle total: ${oz(totBottle)}`,
+    `Bottle total: ${oz(totBottle)}${mode === 'day' ? '' : `, about ${oz(avg(totBottle))}${per}`}`,
     totPump > 0 ? `Pumped: ${oz(totPump)}` : null,
     `Diapers: ${totWet} wet, ${totPoop} dirty${mode === 'day' ? '' : `, about ${r1(avg(totWet))} wet and ${r1(avg(totPoop))} dirty${per}`}`,
     `Sleep logged: ${hrs(totSleep)}${mode === 'day' ? '' : `, about ${hrs(avg(totSleep))}${per}`}`,
@@ -132,7 +132,7 @@ export default function Report({ t, familyId }: any) {
             {stat('💩', 'Dirty diapers', String(totPoop), mode === 'day' ? undefined : `about ${r1(avg(totPoop))}${per}`)}
           </View>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-            {stat('🥛', 'Bottle total', oz(totBottle))}
+            {stat('🥛', 'Bottle total', oz(totBottle), mode === 'day' ? undefined : `about ${oz(avg(totBottle))}${per}`)}
             {stat('🤱', 'Pumped', oz(totPump))}
           </View>
 
