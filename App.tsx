@@ -422,7 +422,7 @@ export default function App() {
           const on = tab === x.k;
           return (
             <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
-              <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
+              <Ionicons name={(x.k === 'Settings' && t.mode === 'girl' ? (on ? 'flower' : 'flower-outline') : on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
               <Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
           );
@@ -452,9 +452,13 @@ const Chip = ({ t, label, on, onPress }: any) => (
 const Card = ({ t, children, style, onPress }: any) => (onPress ? <Pressable onPress={onPress} style={[s.card, { backgroundColor: t.card }, style]}>{children}</Pressable> : <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>);
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
 const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
+// Small boy/girl marks: a flower or a rocket before section titles, a heart or a rocket on the Recent timeline.
+const MARK: Record<string, string> = { girl: 'flower', boy: 'rocket' };
+const DOT: Record<string, string> = { girl: 'heart', boy: 'rocket' };
+const Mark = ({ t, size = 11 }: any) => (MARK[t.mode] ? <Ionicons name={MARK[t.mode] as any} size={size} color={t.accent + 'AA'} style={{ marginRight: 5 }} /> : null);
 const Label = ({ t, children, hint }: any) => (
-  <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 6, marginBottom: 8 }}>
-    <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' }}>{children}</Text>
+  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, marginBottom: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}><Mark t={t} /><Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' }}>{children}</Text></View>
     {hint ? <Text style={{ color: t.sub, fontSize: 12 }}>{hint}</Text> : null}
   </View>
 );
@@ -560,8 +564,10 @@ function Ring({ size = 64, progress = 0, color, track, children, rider }: any) {
   );
 }
 
-function Confetti({ onDone }: any) {
-  const items = useRef(Array.from({ length: 28 }, (_, i) => ({ x: Math.random() * 90, delay: Math.random() * 500, v: new Animated.Value(0), e: ['🎉', '✨', '💖', '⭐', '🎈'][i % 5] }))).current;
+const CONFETTI: Record<string, string[]> = { girl: ['🌸', '💖', '🎀', '✨', '🌷', '🦋'], boy: ['🚀', '⭐', '💙', '✨', '🎈', '🦖'] };
+function Confetti({ onDone, mode }: any) {
+  const set = CONFETTI[mode] ?? ['🎉', '✨', '💖', '⭐', '🎈'];
+  const items = useRef(Array.from({ length: 28 }, (_, i) => ({ x: Math.random() * 90, delay: Math.random() * 500, v: new Animated.Value(0), e: set[i % set.length] }))).current;
   useEffect(() => {
     Animated.parallel(items.map((it) => Animated.timing(it.v, { toValue: 1, duration: 2000, delay: it.delay, useNativeDriver: true }))).start(() => onDone && onDone());
   }, []);
@@ -1148,14 +1154,17 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
         </View>
 
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
-        <Text style={[s.h2, { color: t.text }]}>Recent</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}><Mark t={t} size={15} /><Text style={[s.h2, { color: t.text }]}>Recent</Text></View>
         <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>
         {groups.map((g) => (
           <View key={g.items[g.items.length - 1].id} style={{ marginBottom: 6 }}>
             <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
             <View style={{ borderLeftWidth: 2, borderLeftColor: t.accent + '44', paddingLeft: 10, marginLeft: 6 }}>
               {g.items.map((e: Draft) => (
-                <EntryRow key={e.id} e={e} t={t} unit={unit} when={ago(e.at)} onOpen={setModal} onRemove={onRemove} />
+                <View key={e.id}>
+                  {DOT[t.mode] ? <View pointerEvents="none" style={{ position: 'absolute', left: -19, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 }}><View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={DOT[t.mode] as any} size={10} color={t.accent + '99'} /></View></View> : null}
+                  <EntryRow e={e} t={t} unit={unit} when={ago(e.at)} onOpen={setModal} onRemove={onRemove} />
+                </View>
               ))}
             </View>
           </View>
@@ -1187,7 +1196,7 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
           <Pressable onPress={doUndo}><Text style={{ color: '#FBD9C0', fontFamily: F.heavy }}>Undo</Text></Pressable>
         </View>
       )}
-      {party && <Confetti onDone={() => setParty(false)} />}
+      {party && <Confetti mode={t.mode} onDone={() => setParty(false)} />}
     </View>
   );
 }
