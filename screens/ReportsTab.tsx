@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Report from './Report';
 import Inventory from './Inventory';
 import { F, tap } from '../lib/ui';
 import { Keep } from '../lib/keep';
+import { view } from '../lib/analytics';
 const TABS: [string, string, string][] = [['rep', 'Reports', 'bar-chart'], ['sup', 'Supplies', 'cube']];
 export default function ReportsTab({ t, familyId, babyId, active = true }: any) {
   const [v, setV] = useState('rep');
+  useEffect(() => { if (active) view(v === 'rep' ? 'Reports' : 'Reports/Supplies'); }, [active, v]);
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
