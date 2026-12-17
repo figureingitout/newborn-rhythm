@@ -1140,8 +1140,8 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
             const on = !isD && active.some((e) => e.kind === k);
             return (
               <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
-                <Text style={{ fontSize: 28 }}>{isD ? '🧷' : META[k].emoji}</Text>
-                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
+                <Text style={{ fontSize: 44, lineHeight: 52 }}>{isD ? '🧷' : META[k].emoji}</Text>
+                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 13, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
               </Press>
             );
           })}
