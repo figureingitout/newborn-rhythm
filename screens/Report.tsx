@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
@@ -35,43 +35,73 @@ function Bars({ t, data, labels, color }: any) {
   );
 }
 
-export default function Report({ t, familyId }: any) {
+// Shown in place of the six totals while a period loads.
+function Loading({ t }: any) {
+  const bar = (width: any, height: number, marginTop: number) => <View style={{ width, height, borderRadius: height / 2, backgroundColor: t.line, marginTop }} />;
+  return (
+    <View accessible accessibilityLabel="Loading report">
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+          {[0, 1].map((j) => <Card key={j} t={t} style={{ flex: 1, marginBottom: 0, height: 118 }}>{bar(24, 24, 0)}{bar('55%', 10, 12)}{bar('38%', 16, 10)}</Card>)}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export default function Report({ t, familyId, babyId, active = true }: any) {
   const [mode, setMode] = useState<Mode>('week');
   const [anchor, setAnchor] = useState(new Date());
-  const [rows, setRows] = useState<any>(null);
+  const seen = useRef(new Map<string, any>()).current; // periods already loaded show right away
+  const [got, setGot] = useState<{ key: string; rows: any } | null>(null);
+  const [failed, setFailed] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const { start, end } = rangeFor(mode, anchor);
+  const key = [familyId, babyId, +start, +end].join('|');
+  const rows = got?.key === key ? got.rows : seen.get(key) ?? null;
 
   const load = useCallback(async () => {
     const a = start.toISOString(), b = end.toISOString();
     const [f, d, z, p] = await Promise.all([
-      supabase.from('feedings').select('kind,side,amount_oz,started_at').eq('family_id', familyId).gte('started_at', a).lt('started_at', b),
-      supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).gte('logged_at', a).lt('logged_at', b),
-      supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).lt('started_at', b).gte('started_at', new Date(+start - 86400000).toISOString()),
+      supabase.from('feedings').select('kind,side,amount_oz,started_at').eq('family_id', familyId).eq('baby_id', babyId).gte('started_at', a).lt('started_at', b),
+      supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).eq('baby_id', babyId).gte('logged_at', a).lt('logged_at', b),
+      supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).eq('baby_id', babyId).lt('started_at', b).gte('started_at', new Date(+start - 86400000).toISOString()),
       supabase.from('pumpings').select('amount_oz,started_at').eq('family_id', familyId).gte('started_at', a).lt('started_at', b),
     ]);
-    setRows({ f: f.data ?? [], d: d.data ?? [], z: z.data ?? [], p: p.data ?? [] });
-  }, [familyId, start.getTime(), end.getTime()]);
-  useEffect(() => { setRows(null); load(); }, [load]);
+    if (f.error || d.error || z.error || p.error) { setFailed(key); return; }
+    const next = { f: f.data, d: d.data, z: z.data, p: p.data };
+    seen.set(key, next);
+    setFailed(''); setGot({ key, rows: next });
+  }, [key]);
+  useEffect(() => { if (active) load(); }, [load, active]);
+  const today = useRef(new Date().toDateString());
+  useEffect(() => {
+    const d = new Date();
+    if (active && today.current !== d.toDateString()) { today.current = d.toDateString(); setAnchor(d); }
+  }, [active]);
 
-  const days: Date[] = [];
-  for (let d = start; +d < +end; d = addDays(d, 1)) days.push(d);
+  const { days, feeds, wet, poop, sleepH, bottle, pump, nurse, bottles } = useMemo(() => {
+    const days: Date[] = [];
+    for (let d = start; +d < +end; d = addDays(d, 1)) days.push(d);
+    const now = Date.now();
+    const dayIdx = (iso: string) => Math.round((+startOfDay(new Date(iso)) - +start) / 86400000);
+
+    const feeds = days.map(() => 0), wet = days.map(() => 0), poop = days.map(() => 0), sleepH = days.map(() => 0), bottle = days.map(() => 0), pump = days.map(() => 0);
+    let nurse = 0, bottles = 0;
+    if (rows) {
+      rows.f.forEach((x: any) => { const i = dayIdx(x.started_at); if (i >= 0 && i < days.length) { feeds[i]++; if (x.kind === 'bottle') { bottles++; bottle[i] += Number(x.amount_oz ?? 0); } else nurse++; } });
+      rows.d.forEach((x: any) => { const i = dayIdx(x.logged_at); if (i >= 0 && i < days.length) { if (x.kind === 'pee') wet[i]++; else poop[i]++; } });
+      rows.p.forEach((x: any) => { const i = dayIdx(x.started_at); if (i >= 0 && i < days.length) pump[i] += Number(x.amount_oz ?? 0); });
+      rows.z.forEach((x: any) => {
+        const st = +new Date(x.started_at);
+        const en = x.ended_at ? +new Date(x.ended_at) : (now - st < 18 * 3600000 ? now : st);
+        days.forEach((d, i) => { const lo = Math.max(st, +d), hi = Math.min(en, +addDays(d, 1)); if (hi > lo) sleepH[i] += (hi - lo) / 3600000; });
+      });
+    }
+    return { days, feeds, wet, poop, sleepH, bottle, pump, nurse, bottles };
+  }, [rows, key]);
   const now = Date.now();
   const elapsed = Math.max(1, days.filter((d) => +d <= now).length);
-  const dayIdx = (iso: string) => Math.floor((+startOfDay(new Date(iso)) - +start) / 86400000);
-
-  const feeds = days.map(() => 0), wet = days.map(() => 0), poop = days.map(() => 0), sleepH = days.map(() => 0), bottle = days.map(() => 0), pump = days.map(() => 0);
-  let nurse = 0, bottles = 0;
-  if (rows) {
-    rows.f.forEach((x: any) => { const i = dayIdx(x.started_at); if (i >= 0 && i < days.length) { feeds[i]++; if (x.kind === 'bottle') { bottles++; bottle[i] += Number(x.amount_oz ?? 0); } else nurse++; } });
-    rows.d.forEach((x: any) => { const i = dayIdx(x.logged_at); if (i >= 0 && i < days.length) { if (x.kind === 'pee') wet[i]++; else poop[i]++; } });
-    rows.p.forEach((x: any) => { const i = dayIdx(x.started_at); if (i >= 0 && i < days.length) pump[i] += Number(x.amount_oz ?? 0); });
-    rows.z.forEach((x: any) => {
-      const st = +new Date(x.started_at);
-      const en = x.ended_at ? +new Date(x.ended_at) : (now - st < 18 * 3600000 ? now : st);
-      days.forEach((d, i) => { const lo = Math.max(st, +d), hi = Math.min(en, +addDays(d, 1)); if (hi > lo) sleepH[i] += (hi - lo) / 3600000; });
-    });
-  }
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
   const totFeeds = sum(feeds), totWet = sum(wet), totPoop = sum(poop), totSleep = sum(sleepH), totBottle = sum(bottle), totPump = sum(pump);
 
@@ -90,7 +120,7 @@ export default function Report({ t, familyId }: any) {
   const share = () => Share.share({ message: [
     `Newborn report: ${label}`,
     `Feeds: ${totFeeds} (${nurse} nursing, ${bottles} bottle)${mode === 'day' ? '' : `, about ${r1(avg(totFeeds))}${per}`}`,
-    `Bottle total: ${oz(totBottle)}`,
+    `Bottle total: ${oz(totBottle)}${mode === 'day' ? '' : `, about ${oz(avg(totBottle))}${per}`}`,
     totPump > 0 ? `Pumped: ${oz(totPump)}` : null,
     `Diapers: ${totWet} wet, ${totPoop} dirty${mode === 'day' ? '' : `, about ${r1(avg(totWet))} wet and ${r1(avg(totPoop))} dirty${per}`}`,
     `Sleep logged: ${hrs(totSleep)}${mode === 'day' ? '' : `, about ${hrs(avg(totSleep))}${per}`}`,
@@ -106,7 +136,7 @@ export default function Report({ t, familyId }: any) {
   );
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 160 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+    <ScrollView scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 160 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Text style={[s.h1, { color: t.text }]}>Reports</Text>
       <View style={{ flexDirection: 'row' }}>
         <View style={{ flex: 1, flexDirection: 'row', padding: 4, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.line, marginBottom: 10 }}>{(['day', 'week', 'month'] as Mode[]).map((m) => <Pressable key={m} onPress={() => { tap(); setMode(m); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, backgroundColor: mode === m ? t.accent : 'transparent' }}><Text style={{ color: mode === m ? '#fff' : t.text, fontFamily: F.heavy, fontSize: 16 }}>{m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'}</Text></Pressable>)}</View>
@@ -119,7 +149,7 @@ export default function Report({ t, familyId }: any) {
         </View>
       </Card>
 
-      {!rows ? null : totFeeds + totWet + totPoop + totSleep + totPump === 0 ? (
+      {!rows ? (failed === key ? <Empty t={t} emoji="📡" title="Could not load this" body="Check your connection, then pull down to try again." /> : <Loading t={t} />) : totFeeds + totWet + totPoop + totSleep + totPump === 0 ? (
         <Empty t={t} emoji="📊" title="Nothing logged in this period" body="Try another day or week, or log something on Today." />
       ) : (
         <View>
@@ -132,7 +162,7 @@ export default function Report({ t, familyId }: any) {
             {stat('💩', 'Dirty diapers', String(totPoop), mode === 'day' ? undefined : `about ${r1(avg(totPoop))}${per}`)}
           </View>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-            {stat('🥛', 'Bottle total', oz(totBottle))}
+            {stat('🥛', 'Bottle total', oz(totBottle), mode === 'day' ? undefined : `about ${oz(avg(totBottle))}${per}`)}
             {stat('🤱', 'Pumped', oz(totPump))}
           </View>
 

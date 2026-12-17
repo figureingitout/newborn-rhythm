@@ -11,7 +11,7 @@ const QUICK = ['Feed', 'Vitamin D', 'Medicine', 'Appointment', 'Bath'];
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
-export default function Schedule({ t, familyId, babyId, sync }: any) {
+export default function Schedule({ t, familyId, babyId, sync, active = true }: any) {
   const now = new Date();
   const [month, setMonth] = useState(new Date(now.getFullYear(), now.getMonth(), 1));
   const [sel, setSel] = useState(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
@@ -27,13 +27,25 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
   const cells = Array.from({ length: 42 }, (_, i) => new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i));
   const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 42);
 
+  const shown = useRef(0);
+  shown.current = month.getTime();
   const load = useCallback(async () => {
-    const { data } = await supabase.from('schedule_items').select('*').eq('family_id', familyId).gte('starts_at', gridStart.toISOString()).lt('starts_at', gridEnd.toISOString()).order('starts_at');
-    setItems(data ?? []);
+    const { data, error } = await supabase.from('schedule_items').select('id,title,starts_at').eq('family_id', familyId).gte('starts_at', gridStart.toISOString()).lt('starts_at', gridEnd.toISOString()).order('starts_at');
+    if (shown.current !== month.getTime()) return; // moved to another month meanwhile
+    if (!error) setItems(data ?? []);
     setCal(await loadCalMap());
   }, [familyId, month.getTime()]);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { const i = setInterval(() => { if (!touched.current) setTime(new Date()); }, 15000); return () => clearInterval(i); }, []);
+  useEffect(() => { if (active) load(); }, [load, active]);
+  const today = useRef(now.toDateString());
+  useEffect(() => {
+    if (!active) return;
+    const d = new Date();
+    if (today.current !== d.toDateString()) { today.current = d.toDateString(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(new Date(d.getFullYear(), d.getMonth(), d.getDate())); }
+    const go = () => { if (!touched.current) setTime((p) => (Math.floor(+p / 60000) === Math.floor(Date.now() / 60000) ? p : new Date())); };
+    go();
+    const i = setInterval(go, 15000);
+    return () => clearInterval(i);
+  }, [active]);
   useEffect(() => { AsyncStorage.getItem('cal_auto').then((v) => setAuto(v === '1')).catch(() => {}); }, []);
 
   const dots = new Set(items.map((i) => new Date(i.starts_at).toDateString()));
@@ -64,10 +76,15 @@ export default function Schedule({ t, familyId, babyId, sync }: any) {
     if (auto && data) await addToCalendar(data);
     await load(); sync && sync();
   };
-  const del = async (id: string) => { await removeFromCalendar(id); await supabase.from('schedule_items').delete().eq('id', id); await load(); sync && sync(); };
+  const del = async (id: string) => {
+    setItems((p) => p.filter((x) => x.id !== id));
+    const { error } = await supabase.from('schedule_items').delete().eq('id', id);
+    if (error) Alert.alert('Could not delete', error.message); else await removeFromCalendar(id);
+    await load(); sync && sync();
+  };
 
   return (
-    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
+    <ScrollView {...KB} scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
       <Text style={[s.h1, { color: t.text }]}>Schedule</Text>
 
       <Card t={t}>

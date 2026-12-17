@@ -1,8 +1,8 @@
 {
   "expo": {
     "name": "Newborn Rhythm",
-    "slug": "newborn-rhythm",
-    "version": "0.9.26",
+    "slug": "test",
+    "version": "0.9.36",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -45,7 +45,8 @@
         {
           "locationWhenInUsePermission": "Newborn Rhythm uses your approximate location to show the weather for your baby's day."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "extra": {
       "eas": {

@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Report from './Report';
 import Inventory from './Inventory';
 import { F, tap } from '../lib/ui';
+import { Keep } from '../lib/keep';
+import { view } from '../lib/analytics';
 const TABS: [string, string, string][] = [['rep', 'Reports', 'bar-chart'], ['sup', 'Supplies', 'cube']];
-export default function ReportsTab({ t, familyId }: any) {
+export default function ReportsTab({ t, familyId, babyId, active = true }: any) {
   const [v, setV] = useState('rep');
+  useEffect(() => { if (active) view(v === 'rep' ? 'Reports' : 'Reports/Supplies'); }, [active, v]);
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
-        {v === 'rep' ? <Report t={t} familyId={familyId} /> : <Inventory t={t} familyId={familyId} />}
+        <Keep active={v === 'rep'}><Report t={t} familyId={familyId} babyId={babyId} active={active && v === 'rep'} /></Keep>
+        <Keep active={v === 'sup'}><Inventory t={t} familyId={familyId} active={active && v === 'sup'} /></Keep>
       </View>
       <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 16, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
         {TABS.map(([k, label, icon]) => {

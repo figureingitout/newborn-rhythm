@@ -7,8 +7,9 @@ import Scanner from './Scanner';
 const CATS: [string, string, string][] = [['diapers', 'Diapers', 'diaper'], ['formula', 'Formula', 'formula'], ['wipes', 'Wipes', 'none'], ['other', 'Other', 'none']];
 const num = (v: string) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? null : n; };
 
-export default function Inventory({ t, familyId }: any) {
+export default function Inventory({ t, familyId, active = true }: any) {
   const [items, setItems] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [use, setUse] = useState<{ diapers: number[]; formula: { at: number; oz: number }[] }>({ diapers: [], formula: [] });
   const [open, setOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -22,20 +23,23 @@ export default function Inventory({ t, familyId }: any) {
   const [perUnit, setPerUnit] = useState('');
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('inventory_items').select('*').eq('family_id', familyId).order('created_at');
+    const { data, error } = await supabase.from('inventory_items').select('*').eq('family_id', familyId).order('created_at');
+    if (error) return;
     const list = data ?? [];
-    setItems(list);
+    if (!list.length) { setItems(list); setLoaded(true); return; }
     const since = new Date(Math.min(Date.now() - 14 * 86400000, ...list.map((i: any) => +new Date(i.counted_at)))).toISOString();
     const [d, f] = await Promise.all([
       supabase.from('diapers').select('logged_at').eq('family_id', familyId).gte('logged_at', since),
       supabase.from('feedings').select('started_at,amount_oz,feed_type,kind').eq('family_id', familyId).gte('started_at', since),
     ]);
+    if (d.error || f.error) return;
+    setItems(list); setLoaded(true); // together with the usage, so counts do not jump
     setUse({
       diapers: (d.data ?? []).map((x: any) => +new Date(x.logged_at)),
       formula: (f.data ?? []).filter((x: any) => x.kind === 'bottle' && x.feed_type === 'formula' && x.amount_oz != null).map((x: any) => ({ at: +new Date(x.started_at), oz: Number(x.amount_oz) })),
     });
   }, [familyId]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (active) load(); }, [load, active]);
 
   const calc = (it: any) => {
     const since = +new Date(it.counted_at);
@@ -69,13 +73,18 @@ export default function Inventory({ t, familyId }: any) {
     if (error) return Alert.alert('Error', error.message);
     tap(); setOpen(false); load();
   };
-  const del = async (id: string) => { await supabase.from('inventory_items').delete().eq('id', id); load(); };
+  const del = async (id: string) => {
+    setItems((p) => p.filter((x) => x.id !== id));
+    const { error } = await supabase.from('inventory_items').delete().eq('id', id);
+    if (error) Alert.alert('Could not delete', error.message);
+    load();
+  };
   const lowItems = items.filter(isLow);
   const shareList = () => Share.share({ message: 'Shopping list\n' + lowItems.map((i) => `• ${i.name}${i.brand ? ` (${i.brand}${i.size ? ' ' + i.size : ''})` : ''} - ${r1(calc(i).left)} left`).join('\n') });
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
+      <ScrollView {...KB} scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
         <Text style={[s.h1, { color: t.text }]}>Supplies</Text>
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={{ flex: 1 }}><Btn t={t} label="+ Add an item" onPress={openNew} /></View>
@@ -112,7 +121,7 @@ export default function Inventory({ t, familyId }: any) {
             </SwipeRow>
           );
         })}
-        {items.length === 0 && <Empty t={t} emoji="📦" title="No supplies yet" body="Add diapers, formula and wipes, or scan a barcode. Diapers and formula count down as you log, and the app estimates when you will run out." />}
+        {loaded && items.length === 0 && <Empty t={t} emoji="📦" title="No supplies yet" body="Add diapers, formula and wipes, or scan a barcode. Diapers and formula count down as you log, and the app estimates when you will run out." />}
         <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>Tap an item to recount. Swipe left to delete. Diapers count down once per pee or poop logged. Mark bottles as Formula so formula can count down. Estimates are rough.</Text>
       </ScrollView>
 

@@ -1,23 +1,28 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Appearance, AppState, Dimensions, FlatList, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Appearance, AppState, Dimensions, FlatList, Keyboard, type KeyboardEvent, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View, useColorScheme } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
+import * as SplashScreen from 'expo-splash-screen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { useFonts, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from '@expo-google-fonts/nunito';
-import { supabase } from './lib/supabase';
-import { usePhoto, Avatar, PhotoControls } from './lib/photo';
+import { currentUserId, hasSession, supabase } from './lib/supabase';
+import { forgetPhotos, usePhoto, Avatar } from './lib/photo';
+import { clearLocal, readBoot, writeBoot } from './lib/local';
+import { toRow, useLogs, Draft, Kind } from './lib/logs';
+import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, firstName, lookFor, pickKid } from './lib/kids';
+import { KidBar, Motif } from './lib/kidsUI';
+import { Confetti } from './lib/confetti';
+import { Keep, useTick } from './lib/keep';
 import { WeatherChip } from './lib/weather';
 import { DateField, TimeField } from './lib/pickers';
 import { logTime } from './lib/timeLog';
 import TimeWheel from './screens/TimeWheel';
-import FamilyCard, { NamePrompt } from './screens/Family';
-import { CHANGELOG } from './lib/changelog';
+import { NamePrompt } from './screens/Family';
 import { normalize, hoursFor } from './lib/feedingIntervals';
-import ReminderControls from './screens/ReminderControls';
 import More from './screens/More';
 import Ask from './screens/Ask';
 import Schedule from './screens/ScheduleTab';
@@ -25,9 +30,20 @@ import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
 import BabyProfile from './screens/BabyProfile';
+import AuthWithReset from './screens/AuthWithReset';
+import Settings from './screens/Settings';
+import Milestones from './screens/Milestones';
+import { currentAgeNote } from './lib/milestones';
+import { LogPhoto, LogThumb } from './lib/logPhoto';
+import * as usage from './lib/analytics';
+usage.start();
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
+
+// The splash stays up until the first real screen is ready, so nothing flashes by.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+const hideSplash = () => { SplashScreen.hideAsync().catch(() => {}); };
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
@@ -44,19 +60,18 @@ const THEMES = {
 type Prefs = { mode: Mode; unit: Unit; appearance?: string; fab?: { x: number; y: number } | null };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
-  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; p.fab = null; setP(p as Prefs); } }).catch(() => {}); }, []);
-  const setPrefs = (p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); };
-  return { prefs, setPrefs };
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { AsyncStorage.getItem('prefs').then((v) => { if (v) { const p = { mode: 'girl', unit: 'ml', ...JSON.parse(v) }; if (p.mode !== 'boy') p.mode = 'girl'; p.fab = null; setP(p as Prefs); } }).catch(() => {}).finally(() => setLoaded(true)); }, []);
+  const setPrefs = useCallback((p: Prefs) => { setP(p); AsyncStorage.setItem('prefs', JSON.stringify(p)).catch(() => {}); }, []);
+  return { prefs, setPrefs, loaded };
 }
 function useTheme(mode: Mode, appearance?: string) {
   const sys = useColorScheme(); const dark = appearance === 'dark' ? true : appearance === 'light' ? false : sys === 'dark';
   const p = THEMES[mode] ?? THEMES.girl;
-  return { dark, mode, accent: p.accent, g1: dark ? '#2A2234' : p.g1, g2: dark ? '#1D2030' : p.g2, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' };
+  return useMemo(() => ({ dark, mode, accent: p.accent, g1: dark ? '#2A2234' : p.g1, g2: dark ? '#1D2030' : p.g2, bg: dark ? '#16161B' : '#FBF7F5', card: dark ? '#22222A' : '#FFFFFF', text: dark ? '#F4F2F7' : '#2D2A3A', sub: dark ? '#A29FB0' : '#8B8798', line: dark ? '#33333D' : '#EFE9EE', ink: '#3A3550' }), [dark, mode, p]);
 }
 type T = ReturnType<typeof useTheme>;
 
-type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null };
 const META: Record<Kind, { label: string; emoji: string; color: string; timed: boolean; grp: string }> = {
   nurseL: { label: 'Nurse L', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
   nurseR: { label: 'Nurse R', emoji: '🤱', color: PAL.feed, timed: true, grp: 'nurse' },
@@ -120,39 +135,6 @@ const dayLabel = (d: Date) => {
 };
 const partOfDay = (h: number) => (h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'overnight');
 
-function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
-  const n = x.notes && x.notes.trim() ? x.notes.trim() : null;
-  if (kind === 'bottle') return { table: 'feedings', row: { ...base, kind: 'bottle', amount_oz: oz, started_at: at, notes: n, feed_type: x.feedType ?? null } };
-  if (kind === 'nurseL' || kind === 'nurseR') return { table: 'feedings', row: { ...base, kind: 'breast', side: kind === 'nurseL' ? 'left' : 'right', started_at: at, ended_at: end, notes: n, feed_type: 'breast_milk' } };
-  if (kind === 'pee') return { table: 'diapers', row: { ...base, kind: 'pee', logged_at: at, notes: n, pee_amount: x.peeAmt ?? null } };
-  if (kind === 'poop') return { table: 'diapers', row: { ...base, kind: 'poop', logged_at: at, notes: n, stool_color: x.stoolColor ?? null, stool_consistency: x.stoolConsist ?? null, stool_amount: x.stoolAmt ?? null, blood_or_mucus: !!x.blood } };
-  if (kind === 'pump') return { table: 'pumpings', row: { family_id: base.family_id, side: 'both', amount_oz: oz, started_at: at, ended_at: end, notes: n } };
-  return { table: 'sleeps', row: { ...base, started_at: at, ended_at: end, notes: n } };
-}
-
-function useLogs(familyId: string | null) {
-  const [entries, setEntries] = useState<Draft[]>([]);
-  const load = useCallback(async () => {
-    if (!familyId) return;
-    const since = new Date(Date.now() - 3 * 86400000).toISOString();
-    const [f, d, p, z] = await Promise.all([
-      supabase.from('feedings').select('*').eq('family_id', familyId).gte('started_at', since),
-      supabase.from('diapers').select('*').eq('family_id', familyId).gte('logged_at', since),
-      supabase.from('pumpings').select('*').eq('family_id', familyId).gte('started_at', since),
-      supabase.from('sleeps').select('*').eq('family_id', familyId).gte('started_at', since),
-    ]);
-    const out: Draft[] = [];
-    (f.data ?? []).forEach((x: any) => out.push({ table: 'feedings', id: x.id, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null, feedType: x.feed_type ?? null }));
-    (d.data ?? []).forEach((x: any) => out.push({ table: 'diapers', id: x.id, kind: x.kind === 'pee' ? 'pee' : 'poop', at: x.logged_at, end: null, oz: null, notes: x.notes ?? null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null }));
-    (p.data ?? []).forEach((x: any) => out.push({ table: 'pumpings', id: x.id, kind: 'pump', at: x.started_at, end: x.ended_at, oz: x.amount_oz == null ? null : Number(x.amount_oz), notes: x.notes ?? null }));
-    (z.data ?? []).forEach((x: any) => out.push({ table: 'sleeps', id: x.id, kind: 'sleep', at: x.started_at, end: x.ended_at, oz: null, notes: x.notes ?? null }));
-    out.sort((a, b) => +new Date(b.at) - +new Date(a.at));
-    setEntries(out);
-  }, [familyId]);
-  useEffect(() => { load(); const i = setInterval(load, 20000); return () => clearInterval(i); }, [load]);
-  return { entries, load };
-}
-
 async function ensurePermission() {
   let perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) perm = await Notifications.requestPermissionsAsync();
@@ -162,7 +144,9 @@ async function ensurePermission() {
 async function syncNotifications(familyId: string) {
   try {
     if (!(await ensurePermission())) return;
-    const { data } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
+    if (!(await hasSession())) return;
+    const { data, error } = await supabase.from('schedule_items').select('id,title,starts_at,remind_minutes_before').eq('family_id', familyId).gte('starts_at', new Date().toISOString()).order('starts_at').limit(50);
+    if (error) return; // offline: keep the reminders that are already set
     const all = await Notifications.getAllScheduledNotificationsAsync();
     for (const n of all) if (n.identifier.startsWith('sched-')) await Notifications.cancelScheduledNotificationAsync(n.identifier);
     for (const i of data ?? []) {
@@ -183,72 +167,106 @@ type FeedCfg = { on: boolean; hours: number; lead: number; alarm: boolean; snooz
 const FEED_DEFAULT: FeedCfg = { on: true, hours: 3, lead: 15, alarm: true, snooze: 10 };
 function useFeedCfg() {
   const [cfg, setCfg] = useState<FeedCfg>(normalize(FEED_DEFAULT));
-  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(normalize({ ...FEED_DEFAULT, ...JSON.parse(v) })); }).catch(() => {}); }, []);
-  const update = (c: FeedCfg) => { const next = normalize(c); setCfg(next); AsyncStorage.setItem('feed_cfg', JSON.stringify(next)).catch(() => {}); };
-  return { cfg, update };
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { AsyncStorage.getItem('feed_cfg').then((v) => { if (v) setCfg(normalize({ ...FEED_DEFAULT, ...JSON.parse(v) })); }).catch(() => {}).finally(() => setLoaded(true)); }, []);
+  const update = useCallback((c: FeedCfg) => { const next = normalize(c); setCfg(next); AsyncStorage.setItem('feed_cfg', JSON.stringify(next)).catch(() => {}); }, []);
+  return { cfg, update, loaded };
 }
 
-const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
-const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
-const clearFeedNotes = async () => {
-  for (const id of ['next-feed', 'next-feed-prep', 'next-feed-snooze', ...REPEAT_IDS]) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} }
-};
+// Signs this phone out. Reminders are cancelled first so a signed-out phone stops getting feed alerts.
+// A global sign-out needs the network; if it fails (offline), this phone is still signed out locally.
+async function endSession() {
+  try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch {}
+  const { error } = await supabase.auth.signOut();
+  if (error) await supabase.auth.signOut({ scope: 'local' });
+}
+
+// Feed reminders: one set per child. The first child keeps the ids older versions used.
+const scheduledIds = async () => { try { return (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier); } catch { return [] as string[]; } };
+const cancelIds = async (ids: string[]) => { for (const id of ids) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
+const clearRepeats = async () => cancelIds([...new Set([...feedIds(0).repeats, ...(await scheduledIds()).filter(isRepeatId)])]);
+const clearFeedNotes = async () => cancelIds([...new Set([feedIds(0).main, feedIds(0).prep, feedIds(0).snooze, ...feedIds(0).repeats, ...(await scheduledIds()).filter(isFeedId)])]);
 const dateTrigger = (d: Date): any => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: d });
 
-async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
+type FeedKid = { name: string; lastStart: string | null };
+async function scheduleOne(cfg: FeedCfg, kid: FeedKid, i: number) {
+  if (!kid.lastStart) return;
+  const ids = feedIds(i), babyName = firstName(kid), data = { name: babyName, i };
+  const hours = hoursFor(cfg, new Date(kid.lastStart));
+  const when = new Date(+new Date(kid.lastStart) + hours * 3600000);
+  if (+when <= Date.now()) return;
+  if (cfg.lead > 0) {
+    const prep = new Date(+when - cfg.lead * 60000);
+    if (+prep > Date.now()) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: ids.prep,
+        content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.`, sound: 'default', data },
+        trigger: dateTrigger(prep),
+      });
+    }
+  }
+  await Notifications.scheduleNotificationAsync({
+    identifier: ids.main,
+    content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default', data } as any,
+    trigger: dateTrigger(when),
+  });
+  if (cfg.alarm) {
+    for (let r = 0; r < ids.repeats.length; r++) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: ids.repeats[r],
+        content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default', data } as any,
+        trigger: dateTrigger(new Date(+when + (r + 1) * 2 * 60000)),
+      });
+    }
+  }
+}
+
+async function scheduleFeed(cfg: FeedCfg, kids: FeedKid[]) {
   try {
     await clearFeedNotes();
-    if (!cfg.on || !lastStart) return;
-    const hours = hoursFor(cfg, new Date(lastStart));
-    const when = new Date(+new Date(lastStart) + hours * 3600000);
-    if (+when <= Date.now()) return;
+    if (!cfg.on || !kids.some((k) => k.lastStart)) return;
     if (!(await ensurePermission())) return;
-    if (cfg.lead > 0) {
-      const prep = new Date(+when - cfg.lead * 60000);
-      if (+prep > Date.now()) {
-        await Notifications.scheduleNotificationAsync({
-          identifier: 'next-feed-prep',
-          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.`, sound: 'default' },
-          trigger: dateTrigger(prep),
-        });
-      }
-    }
-    await Notifications.scheduleNotificationAsync({
-      identifier: 'next-feed',
-      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
-      trigger: dateTrigger(when),
-    });
-    if (cfg.alarm) {
-      for (let i = 0; i < REPEAT_IDS.length; i++) {
-        await Notifications.scheduleNotificationAsync({
-          identifier: REPEAT_IDS[i],
-          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
-          trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
-        });
-      }
-    }
+    for (let i = 0; i < kids.length; i++) await scheduleOne(cfg, kids[i], i);
   } catch {}
 }
 
-const TAB_C: Record<string, string> = { Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
+// One at a time, and only the newest request counts, so two runs cannot mix up the reminders.
+let feedJob: Promise<void> = Promise.resolve();
+let feedTurn = 0;
+function queueFeed(cfg: FeedCfg, kids: FeedKid[]) {
+  const turn = ++feedTurn;
+  feedJob = feedJob.then(() => (turn === feedTurn ? scheduleFeed(cfg, kids) : undefined));
+}
+
+const TAB_C: Record<string, string> = { Milestones: '#E5B54B', Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
   // Community tab is parked (hidden). To bring it back, add { k: 'Community', on: 'people', off: 'people-outline' } to this list.
   { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
+  { k: 'Milestones', on: 'trophy', off: 'trophy-outline' },
   { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];
 
 export default function App() {
-  const { prefs, setPrefs } = usePrefs();
-  const t = useTheme(prefs.mode, prefs.appearance);
-  
+  const { prefs, setPrefs, loaded: prefsLoaded } = usePrefs();
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
-  const [session, setSession] = useState<any>(null);
+  const [uid, setUid] = useState<string | null>(null);
+  const uidRef = useRef(uid); uidRef.current = uid;
   const [ready, setReady] = useState(false);
-  const [familyId, setFamilyId] = useState<string | null>(null);
-  const [baby, setBaby] = useState<any>(null);
+  const [fam, setFam] = useState<{ uid: string; familyId: string | null; babies: any[] } | null>(null);
+  const known = !!fam && fam.uid === uid; // we know which family this login belongs to
+  const familyId = known ? fam.familyId : null;
+  const kids: any[] = known ? fam.babies : NO_KIDS;
+  const many = kids.length > 1;
+  // Which child this phone is showing. Each phone keeps its own pick.
+  const [kidId, setKidId] = useState<string | null>(null);
+  useEffect(() => { AsyncStorage.getItem('kid_id').then((v) => { if (v) setKidId(v); }).catch(() => {}); }, []);
+  const setKid = useCallback((id: string) => { setKidId(id); AsyncStorage.setItem('kid_id', id).catch(() => {}); }, []);
+  const baby = pickKid(kids, kidId);
+  const t = useTheme(lookFor(baby, prefs.mode === 'boy' ? 'boy' : 'girl'), prefs.appearance);
   const [tab, setTab] = useState('Today');
+  useEffect(() => { if (tab !== 'Settings') usage.view(tab); }, [tab]);
   const [fbOpen, setFbOpen] = useState(false);
   const [fbMenu, setFbMenu] = useState(false);
   const [fbMode, setFbMode] = useState("ask");
@@ -269,6 +287,7 @@ export default function App() {
       });
       return;
     }
+    usage.track('bubble_moved');
     setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y } });
   };
   const fabPan = useRef(PanResponder.create({
@@ -287,23 +306,38 @@ export default function App() {
     onPanResponderRelease: () => {
       clearTimeout(dg.timer);
       if (dg.on) { pinFab(); return; }
-      if (!dg.cancel) { tap(); setFbMenu((v: boolean) => !v); }
+      if (!dg.cancel) { tap(); usage.tapped('Chat bubble'); setFbMenu((v: boolean) => !v); }
     },
     onPanResponderTerminate: () => { clearTimeout(dg.timer); if (dg.on) pinFab(); },
   })).current;
-  const { cfg: feed, update: setFeed } = useFeedCfg();
-  const { entries, load } = useLogs(familyId && baby ? familyId : null);
-  const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
+  const { cfg: feed, update: setFeed, loaded: feedLoaded } = useFeedCfg();
+  const allLogs = useLogs(familyId && baby ? familyId : null);
+  const kidEntries = useMemo(() => forKid(allLogs.entries, baby?.id, many), [allLogs.entries, baby?.id, many]);
+  const logs = useMemo(() => (kidEntries === allLogs.entries ? allLogs : { ...allLogs, entries: kidEntries }), [allLogs, kidEntries]);
+  const { entries, load } = logs;
+  const feedKids = kids.map((k) => ({ name: firstName(k), lastStart: kidLastFeed(allLogs.entries, k.id, many, FEEDS) }));
+  const feedKey = JSON.stringify(feedKids);
   const photoUri = usePhoto(baby?.photo_path);
   const feedRef = useRef(feed);
   feedRef.current = feed;
   const nameRef = useRef('Baby');
-  nameRef.current = baby?.name ?? 'Baby';
+  nameRef.current = firstName(baby);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    let live = true;
+    const signedOut = () => { setUid(null); setFam(null); forgetPhotos(); clearLocal(); };
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { if (s) setUid(s.user.id); else if (e === 'SIGNED_OUT') { signedOut(); setTab('Today'); } });
+    (async () => {
+      // Open with what we remember, then check the login. Without a connection we keep showing what we have.
+      const boot = await readBoot();
+      if (!live) return;
+      if (boot) { setUid(boot.uid); setFam({ uid: boot.uid, familyId: boot.familyId, babies: boot.babies?.length ? boot.babies : [boot.baby] }); setReady(true); }
+      const { data, error } = await supabase.auth.getSession();
+      if (!live) return;
+      if (data.session) setUid(data.session.user.id); else if (!error || !boot) signedOut();
+      setReady(true);
+    })().catch(() => { if (live) setReady(true); });
+    return () => { live = false; sub.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -312,14 +346,18 @@ export default function App() {
       { identifier: 'open', buttonTitle: 'Open app', options: { opensAppToForeground: true } },
     ]).catch(() => {});
     const sub = Notifications.addNotificationResponseReceivedListener(async (r) => {
+      usage.track('notification', r.actionIdentifier === 'snooze' ? 'Snooze' : 'Opened');
       if (r.actionIdentifier !== 'snooze') return;
       try {
         await clearRepeats();
         const m = feedRef.current.snooze || 10;
-        await Notifications.cancelScheduledNotificationAsync('next-feed-snooze');
+        const d: any = r.notification.request.content.data ?? {};
+        const who = typeof d.name === 'string' ? d.name : nameRef.current;
+        const sid = feedIds(typeof d.i === 'number' ? d.i : 0).snooze;
+        await Notifications.cancelScheduledNotificationAsync(sid);
         await Notifications.scheduleNotificationAsync({
-          identifier: 'next-feed-snooze',
-          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
+          identifier: sid,
+          content: { title: 'Feeding time', body: `${who} is still due for a feed (snoozed ${m} min).`, data: d, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
           trigger: dateTrigger(new Date(Date.now() + m * 60000)),
         });
       } catch {}
@@ -329,39 +367,51 @@ export default function App() {
     return () => { sub.remove(); app.remove(); rec.remove(); };
   }, []);
 
-  const loadFamily = useCallback(async () => {
-    if (!session) { setFamilyId(null); setBaby(null); return; }
-    const { data: m } = await supabase.from('family_members').select('family_id').limit(1);
-    const fid = m?.[0]?.family_id ?? null;
-    setFamilyId(fid);
-    if (fid) {
-      const { data: b } = await supabase.from('babies').select('id,name,birth_date,photo_path').eq('family_id', fid).limit(1);
-      setBaby(b?.[0] ?? null);
+  const loadFamily = useCallback(async (): Promise<void> => {
+    if (!uid || !(await hasSession())) return;
+    const { data: m, error } = await supabase.from('family_members').select('family_id').limit(1);
+    const fid: string | null = m?.[0]?.family_id ?? null;
+    const b = fid ? await supabase.from('babies').select('id,name,middle_name,last_name,birth_date,photo_path,sex,created_at').eq('family_id', fid).order('created_at').order('id') : null;
+    if (uidRef.current !== uid) return;
+    if (error || b?.error) {
+      if (!famRef.current) { hideSplash(); Alert.alert('Could not connect', 'Check your connection and try again.', [{ text: 'Try again', onPress: () => { loadFamily(); } }]); }
+      return;
     }
-  }, [session]);
+    const next = { uid, familyId: fid, babies: b?.data ?? [] };
+    setFam((p) => (JSON.stringify(p) === JSON.stringify(next) ? p : next));
+    if (fid && next.babies.length) writeBoot({ uid, familyId: fid, baby: next.babies[0], babies: next.babies });
+  }, [uid]);
+  const famRef = useRef(known); famRef.current = known;
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
-  useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
+  useEffect(() => { if (baby && allLogs.ready && feedLoaded) queueFeed(feed, feedKids); }, [allLogs.ready, feedLoaded, feedKey, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks)]);
+  const sync = useCallback(() => { if (familyId) syncNotifications(familyId); }, [familyId]);
 
-  if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
-  if (!session) return <Auth t={t} />;
+  const booted = ready && prefsLoaded && (fontsLoaded || !!fontError) && (!uid || known);
+  useEffect(() => { if (booted) hideSplash(); }, [booted]);
+  useEffect(() => { const id = setTimeout(hideSplash, 8000); return () => clearTimeout(id); }, []);
+
+  if (!booted) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (!uid) return <AuthWithReset t={t}><Auth t={t} /></AuthWithReset>;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
   const openFeedback = () => setFbOpen(true);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+      {tab !== 'Settings' ? <KidBar t={t} kids={kids} kidId={baby.id} setKid={(id: string) => { usage.tapped('Switch child'); setKid(id); }} /> : null}
       <View style={{ flex: 1 }}>
         {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
-        {tab === 'Today' && <Today t={t} familyId={familyId} baby={baby} photoUri={photoUri} entries={entries} reload={load} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} />}
-        {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
+        <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
+        <Keep active={tab === 'Schedule'}><ScheduleMemo active={tab === 'Schedule'} t={t} familyId={familyId} babyId={baby.id} sync={sync} feed={feed} setFeed={setFeed} /></Keep>
         {tab === 'Community' && <Community t={t} />}
-        {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
-        {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
+        <Keep active={tab === 'Reports'}><ReportsMemo active={tab === 'Reports'} t={t} familyId={familyId} babyId={baby.id} /></Keep>
+        <Keep active={tab === 'Milestones'}><MilestonesMemo active={tab === 'Milestones'} t={t} familyId={familyId} baby={baby} /></Keep>
+        <Keep active={tab === 'Settings'}><SettingsTab active={tab === 'Settings'} t={t} familyId={familyId} baby={baby} kids={kids} setKid={setKid} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} /></Keep>
       </View>
       {fbMenu && (
         <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, transform: [{ translateY: drag.y }], borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
           {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (
-            <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
+            <Pressable key={k} onPress={() => { tap(); usage.tapped('Bubble: ' + l); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
               <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />
               <Text style={{ color: t.accent, fontFamily: F.heavy, fontSize: 16 }}>{l}</Text>
             </Pressable>
@@ -377,8 +427,8 @@ export default function App() {
         {TABS.map((x) => {
           const on = tab === x.k;
           return (
-            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
-              <Ionicons name={(on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
+            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); if (tab !== x.k) usage.tapped('Tab: ' + x.k); setTab(x.k); }}>
+              <Ionicons name={(x.k === 'Settings' && t.mode === 'girl' ? (on ? 'flower' : 'flower-outline') : on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
               <Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
           );
@@ -390,22 +440,31 @@ export default function App() {
   );
 }
 
+const NO_KIDS: any[] = [];
+const ScheduleMemo = memo(Schedule);
+const ReportsMemo = memo(ReportsTab);
+const MilestonesMemo = memo(Milestones);
+
 const Btn = ({ t, label, onPress, soft, danger }: any) => (
-  <Pressable onPress={onPress} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+  <Pressable onPress={onPress ? (e: any) => { usage.tapped(label); onPress(e); } : undefined} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
     <Text style={{ color: danger ? '#5A1F1F' : soft ? t.text : '#fff', fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
   </Pressable>
 );
 const Chip = ({ t, label, on, onPress }: any) => (
-  <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
+  <Pressable onPress={onPress ? (e: any) => { usage.tapped(label); onPress(e); } : undefined} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
     <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.bold }}>{label}</Text>
   </Pressable>
 );
 const Card = ({ t, children, style, onPress }: any) => (onPress ? <Pressable onPress={onPress} style={[s.card, { backgroundColor: t.card }, style]}>{children}</Pressable> : <View style={[s.card, { backgroundColor: t.card }, style]}>{children}</View>);
 const Input = ({ t, style, ...p }: any) => <TextInput placeholderTextColor={t.sub} {...p} style={[s.input, { backgroundColor: t.card, color: t.text }, style]} />;
 const KB = { automaticallyAdjustKeyboardInsets: true, keyboardShouldPersistTaps: 'handled' as const, keyboardDismissMode: 'interactive' as const };
+// Small boy/girl marks: a flower or a rocket before section titles, a heart or a rocket on the Recent timeline.
+const MARK: Record<string, string> = { girl: 'flower', boy: 'rocket' };
+const DOT: Record<string, string> = { girl: 'heart', boy: 'rocket' };
+const Mark = ({ t, size = 11 }: any) => (MARK[t.mode] ? <Ionicons name={MARK[t.mode] as any} size={size} color={t.accent + 'AA'} style={{ marginRight: 5 }} /> : null);
 const Label = ({ t, children, hint }: any) => (
-  <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 6, marginBottom: 8 }}>
-    <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' }}>{children}</Text>
+  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, marginBottom: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}><Mark t={t} /><Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' }}>{children}</Text></View>
     {hint ? <Text style={{ color: t.sub, fontSize: 12 }}>{hint}</Text> : null}
   </View>
 );
@@ -441,6 +500,8 @@ const SCREEN_W = Dimensions.get('window').width;
 function SwipeRow({ children, onDelete }: any) {
   const x = useRef(new Animated.Value(0)).current;
   const busy = useRef(false);
+  const del = useRef(onDelete);
+  del.current = onDelete;
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
     onPanResponderTerminationRequest: () => false,
@@ -450,7 +511,7 @@ function SwipeRow({ children, onDelete }: any) {
       if (g.dx < -SCREEN_W * 0.35 || (g.vx < -0.9 && g.dx < -60)) {
         busy.current = true;
         Animated.timing(x, { toValue: -SCREEN_W, duration: 160, useNativeDriver: true }).start(() => {
-          onDelete();
+          del.current();
           x.setValue(0);
           busy.current = false;
         });
@@ -481,7 +542,8 @@ function Pulse({ children, style }: any) {
   return <Animated.View style={[style, { transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) }], opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] }) }]}>{children}</Animated.View>;
 }
 
-function Ring({ size = 64, progress = 0, color, track, children }: any) {
+// rider: a small heart or rocket at the tip of the ring. The rocket turns to fly along the circle.
+function Ring({ size = 64, progress = 0, color, track, children, rider }: any) {
   const stroke = 7;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -493,20 +555,17 @@ function Ring({ size = 64, progress = 0, color, track, children }: any) {
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={`${c} ${c}`} strokeDashoffset={c * (1 - p)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       </Svg>
       {children}
-    </View>
-  );
-}
-
-function Confetti({ onDone }: any) {
-  const items = useRef(Array.from({ length: 28 }, (_, i) => ({ x: Math.random() * 90, delay: Math.random() * 500, v: new Animated.Value(0), e: ['🎉', '✨', '💖', '⭐', '🎈'][i % 5] }))).current;
-  useEffect(() => {
-    Animated.parallel(items.map((it) => Animated.timing(it.v, { toValue: 1, duration: 2000, delay: it.delay, useNativeDriver: true }))).start(() => onDone && onDone());
-  }, []);
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {items.map((it, i) => (
-        <Animated.Text key={i} style={{ position: 'absolute', left: `${it.x}%`, top: 0, fontSize: 24, opacity: it.v.interpolate({ inputRange: [0, 0.1, 0.85, 1], outputRange: [0, 1, 1, 0] }), transform: [{ translateY: it.v.interpolate({ inputRange: [0, 1], outputRange: [-30, 650] }) }] }}>{it.e}</Animated.Text>
-      ))}
+      {rider && p > 0 ? (() => {
+        const a = -90 + 360 * p, rad = (a * Math.PI) / 180, d = 18;
+        const x = size / 2 + r * Math.cos(rad) - d / 2, y = size / 2 + r * Math.sin(rad) - d / 2;
+        // Ionicons' rocket points up and to the right, so turning it by a + 135 points it clockwise along the ring.
+        const turn = rider === 'rocket' ? a + 135 : 0;
+        return (
+          <View pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width: d, height: d, borderRadius: d / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
+            <Ionicons name={rider} size={12} color={color} style={{ transform: [{ rotate: `${turn}deg` }] }} />
+          </View>
+        );
+      })() : null}
     </View>
   );
 }
@@ -575,9 +634,8 @@ function Setup({ t, familyId, onDone }: any) {
   );
 }
 
-function Elapsed({ since, style }: any) {
-  const [, n] = useState(0);
-  useEffect(() => { const i = setInterval(() => n((x) => x + 1), 1000); return () => clearInterval(i); }, []);
+function Elapsed({ since, style, live = true }: any) {
+  useTick(live, 1000);
   const sec = Math.max(0, Math.floor((Date.now() - +new Date(since)) / 1000));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60;
   return <Text style={style}>{h > 0 ? `${h}:` : ''}{String(m).padStart(2, '0')}:{String(r).padStart(2, '0')}</Text>;
@@ -631,33 +689,47 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   );
 }
 
-function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { t: T; draft: Draft | null; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft) => void; onDelete: (d: Draft) => void }) {
-  const [kind, setKind] = useState<Kind>('bottle');
-  const [at, setAt] = useState(new Date());
-  const [dur, setDur] = useState('');
-  const [amt, setAmt] = useState('');
-  const [note, setNote] = useState('');
-  const [feedType, setFeedType] = useState<string | null>(null);
-  const [sColor, setSColor] = useState<string | null>(null);
-  const [sCons, setSCons] = useState<string | null>(null);
-  const [sAmt, setSAmt] = useState<string | null>(null);
-  const [blood, setBlood] = useState(false);
-  const [peeAmt, setPeeAmt] = useState<string | null>(null);
+function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveFor, onDelete, kids = [], kidId }: { kids?: any[]; kidId?: string; familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
+  const [kind, setKind] = useState<Kind>(draft.kind);
+  const [at, setAt] = useState(() => new Date(draft.at));
+  const [dur, setDur] = useState(() => (draft.end ? String(mins(draft.at, draft.end)) : ''));
+  const [amt, setAmt] = useState(() => (draft.oz != null ? numText(draft.oz, unit) : ''));
+  const [note, setNote] = useState(draft.notes ?? '');
+  const [photo, setPhoto] = useState<string | null>(draft.photoPath ?? null);
+  const [feedType, setFeedType] = useState<string | null>(draft.feedType ?? null);
+  const [sColor, setSColor] = useState<string | null>(draft.stoolColor ?? null);
+  const [sCons, setSCons] = useState<string | null>(draft.stoolConsist ?? null);
+  const [sAmt, setSAmt] = useState<string | null>(draft.stoolAmt ?? null);
+  const [blood, setBlood] = useState(!!draft.blood);
+  const [peeAmt, setPeeAmt] = useState<string | null>(draft.peeAmt ?? null);
   const [addPee, setAddPee] = useState(false);
   const [addPoop, setAddPoop] = useState(false);
   const [both, setBoth] = useState(false);
+  // Who the entry is for. With more than one child, "Both" (or "All") saves one entry for each.
+  const [whom, setWhom] = useState<string[]>(kidId ? [kidId] : []);
+  const onSaveRaw = (d: Draft, old?: string | null) => onSaveFor({ ...d, for: whom }, old);
+  useEffect(() => { logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at); }, []);
+  // Cancel and Save ride on top of the keyboard, and the box being typed in stays above them.
+  const [kb, setKb] = useState(0);
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null), bar = useRef<React.ComponentRef<typeof View>>(null), scrollY = useRef(0);
   useEffect(() => {
-    if (!draft) return;
-    setKind(draft.kind); setAt(new Date(draft.at)); logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at);
-    setDur(draft.end ? String(mins(draft.at, draft.end)) : ''); setAmt(draft.oz != null ? numText(draft.oz, unit) : '');
-    setNote(draft.notes ?? ''); setFeedType(draft.feedType ?? null);
-    setSColor(draft.stoolColor ?? null); setSCons(draft.stoolConsist ?? null); setSAmt(draft.stoolAmt ?? null);
-    setBlood(!!draft.blood); setPeeAmt(draft.peeAmt ?? null); setAddPee(false); setAddPoop(false); setBoth(false);
-  }, [draft?.id, draft?.at, draft?.kind]);
-  if (!draft) return null;
+    if (Platform.OS !== 'ios') return;
+    const move = (e: KeyboardEvent, h: number) => { Keyboard.scheduleLayoutAnimation(e); setKb(h); };
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', (e) => move(e, Math.max(0, Dimensions.get('screen').height - e.endCoordinates.screenY))),
+      Keyboard.addListener('keyboardWillHide', (e) => move(e, 0)),
+      Keyboard.addListener('keyboardDidShow', () => {
+        TextInput.State.currentlyFocusedInput()?.measureInWindow((_x, y, _w, h) => bar.current?.measureInWindow((_bx, top) => {
+          const hidden = y + h + 16 - top;
+          if (hidden > 0) scroller.current?.scrollTo({ y: scrollY.current + hidden, animated: true });
+        }));
+      }),
+    ];
+    return () => subs.forEach((x) => x.remove());
+  }, []);
   const editing = !!draft.id;
   const onSave = (x: Draft) => {
-    onSaveRaw(x);
+    onSaveRaw(x, draft.photoPath && draft.photoPath !== photo ? draft.photoPath : null);
     if (!editing && both && x.kind === 'poop') onSaveRaw({ kind: 'pee', at: x.at, end: null, oz: null, notes: null, peeAmt });
     if (!editing && x.kind === 'bottle') {
       const more: Kind[] = [];
@@ -679,7 +751,7 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
     const end = m.timed && d > 0 ? new Date(+at + d * 60000).toISOString() : m.timed && editing && draft.end ? at.toISOString() : null;
     const v = parseFloat(amt.replace(',', '.'));
     onSave({
-      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null,
+      ...draft, kind, at: at.toISOString(), end, notes: note.trim() ? note.trim() : null, photoPath: photo,
       oz: kind === 'bottle' || kind === 'pump' ? (isNaN(v) ? null : Math.round(toOz(v, unit) * 10000) / 10000) : null,
       feedType: kind === 'bottle' ? feedType : null,
       stoolColor: kind === 'poop' ? sColor : null, stoolConsist: kind === 'poop' ? sCons : null, stoolAmt: kind === 'poop' ? sAmt : null,
@@ -693,7 +765,8 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
   const rowStyle = { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'center' as const };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ScrollView {...KB} style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 200 }}>
+      <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: kb }}>
+      <ScrollView {...KB} automaticallyAdjustKeyboardInsets={false} ref={scroller} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 24 }}>
         <View style={{ backgroundColor: m.color, borderRadius: 28, padding: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFFFFFAA', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}><Text style={{ fontSize: 32 }}>{m.emoji}</Text></View>
           <View style={{ flex: 1 }}>
@@ -701,6 +774,19 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
             <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>{both && !editing ? <Text style={{ color: t.ink, fontFamily: F.bold, marginTop: 2 }}>Saves 2 entries: 1 pee + 1 poop</Text> : null}
           </View>
         </View>
+
+        {kids.length > 1 && !editing && kind !== 'pump' ? (
+          <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', backgroundColor: t.card, borderRadius: 16, padding: 4, marginBottom: 12 }}>
+            {[...kids.map((k: any) => ({ key: k.id, label: firstName(k), ids: [k.id] })), { key: 'all', label: kids.length === 2 ? 'Both' : 'All', ids: kids.map((k: any) => k.id) }].map((o) => {
+              const on = whom.length === o.ids.length && o.ids.every((id) => whom.includes(id));
+              return (
+                <Pressable key={o.key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => { tap(); setWhom(o.ids); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: on ? t.accent : 'transparent' }}>
+                  <Text numberOfLines={1} style={{ color: on ? '#fff' : t.text, fontFamily: F.bold, fontSize: 15 }}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         {draft.diaper && !editing && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
@@ -806,25 +892,59 @@ function EntryModal({ t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDele
         <Card t={t}>
           <Text style={sec}>Note</Text>
           <Input t={t} style={{ height: 90, textAlignVertical: 'top', backgroundColor: t.line, marginBottom: 0 }} multiline placeholder="Anything else to remember (optional)" value={note} onChangeText={setNote} />
+          <LogPhoto t={t} familyId={familyId} path={photo} onChange={setPhoto} />
         </Card>
-        <Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} />
-        <View style={{ height: 10 }} />
-        <Btn t={t} label="Cancel" soft onPress={onClose} />
         {editing && <View style={{ marginTop: 10 }}><Btn t={t} label="Delete entry" danger onPress={() => Alert.alert('Delete this entry?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => onDelete(draft) }])} /></View>}
       </ScrollView>
+      <View ref={bar} style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: kb ? 12 : 28, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.card }}>
+        <View style={{ flex: 1 }}><Btn t={t} label="Cancel" soft onPress={onClose} /></View>
+        <View style={{ flex: 2 }}><Btn t={t} label={startsTimer ? 'Start timer' : 'Save'} onPress={save} /></View>
+      </View>
+      </View>
     </Modal>
   );
 }
 
-function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setPrefs, onChange }: any) {
+const EntryRow = memo(function EntryRow({ e, t, unit, when, onOpen, onRemove }: { e: Draft; t: T; unit: Unit; when: string; onOpen: (e: Draft) => void; onRemove: (e: Draft) => void }) {
+  const d = detail(e, unit), x = extra(e);
+  return (
+    <SwipeRow onDelete={() => onRemove(e)}>
+      <Pressable onPress={() => onOpen(e)} style={[s.row, { backgroundColor: t.card, marginBottom: 0 }]}>
+        <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: META[e.kind].color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 18 }}>{META[e.kind].emoji}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
+          {d ? <Text style={{ color: t.sub, fontSize: 13 }}>{d}</Text> : null}
+          {x ? <Text style={{ color: t.sub, fontSize: 13 }}>{x}</Text> : null}
+          {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
+          {e.photoPath ? <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><LogThumb path={e.photoPath} size={56} /></View> : null}
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
+          <Text style={{ color: t.sub, fontSize: 12 }}>{when}</Text>
+        </View>
+      </Pressable>
+    </SwipeRow>
+  );
+});
+
+const TodayTab = memo(Today);
+function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, feed, prefs, setPrefs, onChange }: any) {
+  const { entries, load: reload, write, pending }: ReturnType<typeof useLogs> = logs;
+  useTick(showing);
   const [modal, setModal] = useState<Draft | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [totalFeeds, setTotalFeeds] = useState(0);
   const [party, setParty] = useState(false);
+  const [gone, setGone] = useState<string[]>([]);
+  useEffect(() => { AsyncStorage.getItem('gone_ms').then((v) => { if (v) setGone(JSON.parse(v)); }).catch(() => {}); }, []);
+  const dismiss = (k: string) => { const n = [...gone, k]; setGone(n); AsyncStorage.setItem('gone_ms', JSON.stringify(n)).catch(() => {}); };
   const [undo, setUndo] = useState<Draft | null>(null);
   const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
   const base = { family_id: familyId, baby_id: baby.id };
+  const baseFor = (id?: string | null) => ({ family_id: familyId, baby_id: id || baby.id });
+  // Banners for the first child keep the keys older versions saved, so dismissed ones stay dismissed.
+  const mk = kids.length > 1 && kids[0]?.id !== baby.id ? `${baby.id}:` : '';
   const [openTotal, setOpenTotal] = useState<string | null>(null);
   const active: Draft[] = entries.filter(isActive);
   const dayStart = Date.now() - 86400000;
@@ -848,13 +968,18 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
   const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
 
   const marks: { key: string; emoji: string; text: string }[] = [];
-  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays === d) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old today!' : `${d} days old today!` }); });
-  const reached = [100, 250, 500, 1000, 2000].filter((m) => totalFeeds >= m).pop();
-  if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
+  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays >= d && ageDays <= d + 2) marks.push({ key: `${mk}age${d}`, emoji: '🎂', text: d === 7 ? 'One week old!' : `${d} days old!` }); });
+  const reached = [100, 150, 250, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000].filter((m) => totalFeeds >= m).pop();
+  if (reached) marks.push({ key: `${mk}feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
 
+  const feedCount = entries.filter((e) => FEEDS.includes(e.kind)).length;
+  const counted = useRef('');
   useEffect(() => {
-    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count }) => setTotalFeeds(count ?? 0));
-  }, [familyId, entries.length]);
+    const now = familyId + baby.id + feedCount;
+    if (pending || counted.current === now) return; // wait until it is saved, and only ask when the number of feeds changed
+    counted.current = now;
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).eq('baby_id', baby.id).then(({ count, error }) => { if (error) counted.current = ''; else setTotalFeeds(count ?? 0); });
+  }, [familyId, baby.id, feedCount, pending]);
   useEffect(() => {
     if (!marks.length) return;
     AsyncStorage.getItem('seen_ms').then((v) => {
@@ -877,78 +1002,90 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
     if (g && g.title === title) g.items.push(e); else groups.push({ title, items: [e] });
   });
 
-  const stop = async (e: Draft) => {
-    tap();
+  // Each of these shows right away. Saving happens in the background (see lib/logs.ts).
+  const endGroup = (k: Kind, at: string) => active.filter((e) => META[e.kind].grp === META[k].grp).forEach((o) => write({ type: 'end', table: o.table!, id: o.id!, at }));
+  const stop = (e: Draft) => {
+    tap(); usage.track('timer_stop', e.kind);
     const end = new Date().toISOString();
-    const { error } = await supabase.from(e.table!).update({ ended_at: end }).eq('id', e.id!);
-    if (error) Alert.alert('Error', error.message);
-    await reload();
+    write({ type: 'end', table: e.table!, id: e.id!, at: end });
     if (e.kind === 'pump') setModal({ ...e, end });
   };
-  const start = async (k: Kind) => {
+  const start = (k: Kind) => {
+    usage.track('timer_start', k);
     const now = new Date().toISOString();
-    for (const o of active.filter((e) => META[e.kind].grp === META[k].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
-    const r = toRow(k, base, now, null, null);
-    const { error } = await supabase.from(r.table).insert(r.row);
-    if (error) Alert.alert('Error', error.message);
-    await reload();
+    endGroup(k, now);
+    write({ type: 'insert', ...toRow(k, base, now, null, null) });
   };
   const press = (k: Kind) => {
-    tap();
+    tap(); usage.tapped('Tile: ' + k);
     const a = META[k].timed ? active.find((e) => e.kind === k) : undefined;
     if (a) return stop(a);
     setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null });
   };
-  const onSave = async (d: Draft) => {
-    if (!d.id && META[d.kind].timed && !d.end) {
-      const now = new Date().toISOString();
-      for (const o of active.filter((e) => META[e.kind].grp === META[d.kind].grp)) await supabase.from(o.table!).update({ ended_at: now }).eq('id', o.id!);
+  const onSave = (d: Draft, oldPhoto?: string | null) => {
+    usage.track(d.id ? 'log_edit' : 'log_add', d.kind, { kids: d.for?.length ?? 1, photo: !!d.photoPath, note: !!d.notes });
+    if (!d.id && META[d.kind].timed && !d.end) endGroup(d.kind, new Date().toISOString());
+    if (!d.id && d.for && d.for.length > 1) {
+      // One entry for each child, saved the same way as a single one.
+      d.for.forEach((id) => write({ type: 'insert', ...toRow(d.kind, baseFor(id), d.at, d.end, d.oz, d) }));
+      setModal(null);
+      return;
     }
-    const r = toRow(d.kind, base, d.at, d.end, d.oz, d);
-    const { error } = d.id ? await supabase.from(r.table).update(r.row).eq('id', d.id) : await supabase.from(r.table).insert(r.row);
-    if (error) Alert.alert('Error', error.message);
-    setModal(null); reload();
+    const r = toRow(d.kind, baseFor(d.id ? d.babyId : d.for?.[0]), d.at, d.end, d.oz, d);
+    const saved = d.id ? write({ type: 'update', id: d.id, ...r }) : write({ type: 'insert', ...r });
+    if (oldPhoto) saved.then((ok) => { if (ok) return supabase.storage.from('baby-photos').remove([oldPhoto]); }).catch(() => {}); // photo-clean
+    setModal(null);
   };
-  const removeEntry = async (d: Draft) => {
-    const { error } = await supabase.from(d.table!).delete().eq('id', d.id!);
-    if (error) return Alert.alert('Error', error.message);
-    tap(); setModal(null); setUndo(d); reload();
+  const removeEntry = (d: Draft) => {
+    tap(); usage.track('log_delete', d.kind); setModal(null); setUndo(d);
+    write({ type: 'remove', table: d.table!, id: d.id! }).then((ok) => { if (!ok) setUndo((u) => (u === d ? null : u)); });
   };
-  const doUndo = async () => {
+  const removeRef = useRef(removeEntry); removeRef.current = removeEntry;
+  const onRemove = useCallback((d: Draft) => removeRef.current(d), []);
+  const doUndo = () => {
     if (!undo) return;
-    const r = toRow(undo.kind, base, undo.at, undo.end, undo.oz, undo);
-    const { error } = await supabase.from(r.table).insert(r.row);
-    if (error) Alert.alert('Error', error.message);
-    setUndo(null); reload();
+    usage.track('log_undo', undo.kind);
+    write({ type: 'insert', ...toRow(undo.kind, baseFor(undo.babyId), undo.at, undo.end, undo.oz, undo) });
+    setUndo(null);
   };
   const track = t.dark ? '#ffffff22' : '#00000012';
 
   return (
     <View style={{ flex: 1 }}>
       <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 150 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+      <ScrollView scrollsToTop={showing} contentContainerStyle={{ padding: 16, paddingBottom: 150 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+        <Motif t={t} sex={t.mode} />
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
+          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={84} t={t} sex={t.mode} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
-            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
+            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text numberOfLines={1} style={[s.h1, { color: t.text, marginBottom: 0, flexShrink: 1 }]}>{firstName(baby)}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
-            <WeatherChip t={t} F={F} />
+            <WeatherChip t={t} F={F} active={showing} />
           </View>
         </View>
 
-        {marks.map((m) => (
-          <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
-            <Text style={{ color: t.text, fontFamily: F.bold, flex: 1 }}>{m.text}</Text>
-          </Card>
-        ))}
+        {marks.filter((m) => !gone.includes(m.key)).map((m) => {
+          const note = m.key.slice(mk.length).startsWith('age') && baby.birth_date ? currentAgeNote(baby.birth_date + 'T12:00:00')?.body : null;
+          return (
+            <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.text, fontFamily: F.bold }}>{m.text}</Text>
+                {note ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 4 }}>{note}</Text> : null}
+              </View>
+              <Pressable onPress={() => { tap(); dismiss(m.key); }} hitSlop={12}>
+                <Ionicons name="close" size={20} color={t.sub} />
+              </Pressable>
+            </Card>
+          );
+        })}
 
         {active.map((e, i) => (
           <Pulse key={(e.id ?? '') + i} style={[s.card, { backgroundColor: META[e.kind].color, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
             <View>
               <Text style={{ color: t.ink, fontFamily: F.bold }}>{META[e.kind].emoji} {META[e.kind].label}</Text>
-              <Elapsed since={e.at} style={{ color: t.ink, fontSize: 36, fontFamily: F.heavy, fontVariant: ['tabular-nums'] }} />
+              <Elapsed since={e.at} live={showing} style={{ color: t.ink, fontSize: 36, fontFamily: F.heavy, fontVariant: ['tabular-nums'] }} />
             </View>
             <View style={{ gap: 8 }}>
               {META[e.kind].grp === 'nurse' && (
@@ -965,7 +1102,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
 
         {feed.on && lastFeed ? (
           <Card t={t} onPress={overdue ? () => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, pick: true }); } : undefined} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
-            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track}>
+            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track} rider={t.mode === 'boy' ? 'rocket' : 'heart'}>
               <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
             </Ring>
             <View style={{ marginLeft: 14, flex: 1 }}>
@@ -1001,42 +1138,31 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             const k = (isD ? 'pee' : tk) as Kind;
             const on = !isD && active.some((e) => e.kind === k);
             return (
-              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
-                <Text style={{ fontSize: 28 }}>{isD ? '🧷' : META[k].emoji}</Text>
-                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 12, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
+              <Press key={tk} onPress={() => (isD ? (tap(), usage.tapped('Tile: diaper'), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+                <Text style={{ fontSize: 44, lineHeight: 52 }}>{isD ? '🧷' : META[k].emoji}</Text>
+                <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 13, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
               </Press>
             );
           })}
         </View>
 
         <Text style={{ color: t.sub, marginTop: 14, fontFamily: F.semi }}>Last 24 hours: {last24.filter((e: Draft) => FEEDS.includes(e.kind)).length} feeds · {last24.filter((e: Draft) => e.kind === 'pee').length} pee · {last24.filter((e: Draft) => e.kind === 'poop').length} poop</Text>
-        <Text style={[s.h2, { color: t.text }]}>Recent</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}><Mark t={t} size={15} /><Text style={[s.h2, { color: t.text }]}>Recent</Text></View>
         <Text style={{ color: t.sub, fontSize: 12, marginBottom: 8 }}>Tap an entry to edit it. Swipe left to delete.</Text>
         {groups.map((g) => (
-          <View key={g.title} style={{ marginBottom: 6 }}>
+          <View key={g.items[g.items.length - 1].id} style={{ marginBottom: 6 }}>
             <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.6 }}>{g.title}</Text>
             <View style={{ borderLeftWidth: 2, borderLeftColor: t.accent + '44', paddingLeft: 10, marginLeft: 6 }}>
-              {g.items.map((e: Draft, i: number) => (
-                <SwipeRow key={(e.id ?? '') + i} onDelete={() => removeEntry(e)}>
-                  <Pressable onPress={() => setModal(e)} style={[s.row, { backgroundColor: t.card, marginBottom: 0 }]}>
-                    <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: META[e.kind].color, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}><Text style={{ fontSize: 18 }}>{META[e.kind].emoji}</Text></View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: t.text, fontFamily: F.bold }}>{META[e.kind].label}</Text>
-                      {detail(e, unit) ? <Text style={{ color: t.sub, fontSize: 13 }}>{detail(e, unit)}</Text> : null}
-                      {extra(e) ? <Text style={{ color: t.sub, fontSize: 13 }}>{extra(e)}</Text> : null}
-                      {e.notes ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 2 }}>📝 {e.notes}</Text> : null}
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={{ color: t.text, fontFamily: F.semi }}>{clock(e.at)}</Text>
-                      <Text style={{ color: t.sub, fontSize: 12 }}>{ago(e.at)}</Text>
-                    </View>
-                  </Pressable>
-                </SwipeRow>
+              {g.items.map((e: Draft) => (
+                <View key={e.id}>
+                  {DOT[t.mode] ? <View pointerEvents="none" style={{ position: 'absolute', left: -19, top: 0, bottom: 0, justifyContent: 'center', zIndex: 1 }}><View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={DOT[t.mode] as any} size={10} color={t.accent + '99'} /></View></View> : null}
+                  <EntryRow e={e} t={t} unit={unit} when={ago(e.at)} onOpen={setModal} onRemove={onRemove} />
+                </View>
               ))}
             </View>
           </View>
         ))}
-        {entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
+        {logs.ready && entries.length === 0 && <Empty t={t} emoji="👶" title="Nothing logged yet" body="Tap a tile above to log the first feed, diaper or nap." />}
         {profile && <BabyProfile t={t} familyId={familyId} baby={baby} photoUri={photoUri} onClose={() => setProfile(false)} onChange={onChange} />}
         {openTotal && (
           <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpenTotal(null)}>
@@ -1047,6 +1173,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
                 <Card key={(e.id ?? '') + i} t={t}>
                   <Text style={{ color: t.text, fontFamily: F.bold }}>{clock(e.at)}{e.kind === 'sleep' ? ' · ' + fmtDur(Math.round(mins(e.at, e.end ?? new Date().toISOString()))) : e.oz != null ? ' · ' + fmtOzTotal(e.oz) : ''}</Text>
                   {e.notes ? <Text style={{ color: t.sub, marginTop: 2 }}>{e.notes}</Text> : null}
+                  {e.photoPath ? <View style={{ marginTop: 4, alignSelf: 'flex-start' }}><LogThumb path={e.photoPath} size={56} /></View> : null}
                 </Card>
               ))}
               {detailItems.length === 0 ? <Text style={{ color: t.sub, marginBottom: 10 }}>Nothing logged yet.</Text> : null}
@@ -1054,7 +1181,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
             </ScrollView>
           </Modal>
         )}
-        <EntryModal t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />
+        {modal && <EntryModal key={(modal.id ?? 'new') + modal.at + modal.kind} familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} kids={kids} kidId={baby.id} />}
       </ScrollView>
       {undo && (
         <View style={{ position: 'absolute', left: 16, right: 70, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1062,7 +1189,7 @@ function Today({ t, familyId, baby, photoUri, entries, reload, feed, prefs, setP
           <Pressable onPress={doUndo}><Text style={{ color: '#FBD9C0', fontFamily: F.heavy }}>Undo</Text></Pressable>
         </View>
       )}
-      {party && <Confetti onDone={() => setParty(false)} />}
+      {party && <Confetti mode={t.mode} onDone={() => setParty(false)} />}
     </View>
   );
 }
@@ -1164,184 +1291,36 @@ function Community({ t }: { t: T }) {
   );
 }
 
-function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs }: any) {
-  const [name, setName] = useState(baby.name);
-  const [birth, setBirth] = useState<Date | null>(baby.birth_date ? new Date(baby.birth_date + 'T12:00:00') : null);
-  const [code, setCode] = useState('');
-  const [members, setMembers] = useState<any[]>([]);
-  const [provider, setProvider] = useState('gemini');
-  const [key, setKey] = useState('');
-  const [hasKey, setHasKey] = useState(false);
-  const [custom, setCustom] = useState('');
-  const [uname, setUname] = useState('');
-  const [curUname, setCurUname] = useState<string | null>(null);
-  const [showLog, setShowLog] = useState(false);
-  const unit: Unit = prefs.unit;
-  useEffect(() => {
-    supabase.from('families').select('invite_code').eq('id', familyId).then(({ data }) => setCode(data?.[0]?.invite_code ?? ''));
-    supabase.from('family_members').select('display_name').eq('family_id', familyId).then(({ data }) => setMembers(data ?? []));
-    supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) return;
-      supabase.from('profiles').select('username').eq('user_id', data.user.id).limit(1).then(({ data: p }) => setCurUname(p?.[0]?.username ?? null));
-    });
-    SecureStore.getItemAsync('ai_key').then((k) => setHasKey(!!k)).catch(() => {});
-    SecureStore.getItemAsync('ai_provider').then((p) => p && setProvider(p)).catch(() => {});
-  }, [familyId]);
-  const saveBaby = async () => {
-    const iso = birth ? `${birth.getFullYear()}-${String(birth.getMonth() + 1).padStart(2, '0')}-${String(birth.getDate()).padStart(2, '0')}` : null;
-    const { error } = await supabase.from('babies').update({ name: name.trim() || baby.name, birth_date: iso }).eq('id', baby.id);
-    if (error) return Alert.alert('Error', error.message);
-    tap(); onChange(); Alert.alert('Saved');
-  };
-  const saveKey = async () => {
-    const k = key.trim();
-    if (k.length < 20) return Alert.alert('That key looks too short');
-    const p = k.startsWith('gsk_') ? 'groq' : 'gemini';
-    try { await SecureStore.setItemAsync('ai_key', k); await SecureStore.setItemAsync('ai_provider', p); setProvider(p); setHasKey(true); setKey(''); Alert.alert('Saved', `Detected ${p === 'groq' ? 'Groq' : 'Gemini'}. Your key stays on this iPhone.`); } catch { Alert.alert('Could not save the key'); }
-  };
-  const removeKey = async () => { try { await SecureStore.deleteItemAsync('ai_key'); } catch {} setHasKey(false); };
-  const setHours = () => {
-    const h = parseFloat(custom.replace(',', '.'));
-    if (!(h >= 0.5 && h <= 12)) return Alert.alert('Enter a number from 0.5 to 12');
-    setFeed({ ...feed, hours: h }); setCustom(''); tap();
-  };
+const SettingsTab = memo(function SettingsTab(p: any) {
+  const { familyId } = p;
   const deleteAccount = () => Alert.alert('Delete your account?', 'This permanently deletes your login and your Community posts. If you are the only person in your family, all logged baby data is deleted too. If your partner is still in the family, their data stays.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Continue', style: 'destructive', onPress: () => Alert.alert('This cannot be undone', 'Delete your account forever?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete forever', style: 'destructive', onPress: async () => {
+        try {
+          const { data: mem } = await supabase.from('family_members').select('user_id').eq('family_id', familyId);
+          if (mem && mem.length <= 1) {
+            const gather = async (p: string): Promise<string[]> => {
+              const { data: fl } = await supabase.storage.from('baby-photos').list(p, { limit: 1000 });
+              let out: string[] = [];
+              for (const x of fl ?? []) { if (x.id) out.push(p + '/' + x.name); else out = out.concat(await gather(p + '/' + x.name)); }
+              return out;
+            };
+            const all = await gather(familyId);
+            if (all.length) await supabase.storage.from('baby-photos').remove(all);
+          }
+        } catch {}
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return Alert.alert('Could not delete', error.message);
         try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
-        await supabase.auth.signOut({ scope: 'local' });
+        await endSession();
       } },
     ]) },
   ]);
-  const saveUname = async (clear?: boolean) => {
-    const v = clear ? '' : uname.trim();
-    if (v && !/^[A-Za-z0-9_]{3,20}$/.test(v)) return Alert.alert('Username', 'Use 3 to 20 letters, numbers or underscores. No spaces, no email addresses.');
-    const { error } = await supabase.rpc('set_username', { new_name: v });
-    if (error) {
-      if ((error as any).code === '23505') return Alert.alert('Username', 'That username is taken. Try another.');
-      return Alert.alert('Error', error.message);
-    }
-    setCurUname(v || null); setUname(''); tap();
-    Alert.alert('Saved', v ? `Community posts will show "${v}".` : 'Community posts will show "Anonymous parent".');
-  };
-  return (
-    <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 260 }}>
-      <Text style={[s.h1, { color: t.text }]}>Settings</Text>
-
-      <Text style={[s.h2, { color: t.text }]}>Look and units</Text>
-      <Card t={t}>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Theme on this phone</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {([['girl', '🌸 Girl'], ['boy', '💙 Boy']] as [Mode, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={prefs.mode === m} onPress={() => { tap(); setPrefs({ ...prefs, mode: m }); }} />)}
-        </View>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Light or dark</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [string, string][]).map(([m, l]) => <Chip key={m} t={t} label={l} on={(prefs.appearance ?? 'auto') === m} onPress={() => { tap(); setPrefs({ ...prefs, appearance: m }); }} />)}
-        </View>
-        <Text style={{ color: t.sub, marginBottom: 8 }}>Chat bubble: hold it for a moment, then drag it anywhere. Your spot moves along with the tabs. Drop it near its home spot and it snaps back. It also goes home when the app is closed.</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          <Chip t={t} label="Reset bubble position" on={false} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} />
-        </View>
-        <Text style={{ color: t.sub, marginVertical: 8 }}>Single bottle and pump amounts</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {([['ml', 'Milliliters (ml)'], ['oz', 'Ounces (oz)']] as [Unit, string][]).map(([u, l]) => <Chip key={u} t={t} label={l} on={unit === u} onPress={() => { tap(); setPrefs({ ...prefs, unit: u }); }} />)}
-        </View>
-        <Text style={{ color: t.sub }}>Daily totals always show in ounces, with ml next to them.</Text>
-      </Card>
-
-      <Text style={[s.h2, { color: t.text }]}>Family</Text>
-      <FamilyCard t={t} familyId={familyId} />
-
-      <Text style={[s.h2, { color: t.text }]}>Community name</Text>
-      <Card t={t}>
-        <Text style={{ color: t.text, fontFamily: F.bold, marginBottom: 6 }}>{curUname ? `Your username: ${curUname}` : 'No username set (you appear as Anonymous parent)'}</Text>
-        <Text style={{ color: t.sub, marginBottom: 10 }}>Optional. Only this name appears on Community posts, never your real name or email. Pick something that does not identify you or your baby.</Text>
-        <Input t={t} placeholder="New username (3-20 letters, numbers, _)" autoCapitalize="none" autoCorrect={false} value={uname} onChangeText={setUname} />
-        <Btn t={t} label="Save username" onPress={() => saveUname(false)} />
-        {curUname ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Go back to Anonymous" onPress={() => saveUname(true)} /></View> : null}
-      </Card>
-
-      <Text style={[s.h2, { color: t.text }]}>Feeding reminder</Text>
-      <Card t={t}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ color: t.text, fontSize: 16 }}>Remind me to feed</Text>
-          <Switch value={feed.on} onValueChange={(v) => setFeed({ ...feed, on: v })} trackColor={{ true: t.accent, false: t.line }} />
-        </View>
-        <Text style={{ color: t.sub, marginVertical: 8 }}>Counts from the start of each feed. Every {feed.hours} hours right now.</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{[2, 2.5, 3, 4].map((h) => <Chip key={h} t={t} label={`${h}h`} on={feed.hours === h} onPress={() => setFeed({ ...feed, hours: h })} />)}</View>
-        <Input t={t} placeholder="Or type your own hours (e.g. 2.75)" keyboardType="decimal-pad" value={custom} onChangeText={setCustom} />
-        <Btn t={t} soft label="Use these hours" onPress={setHours} />
-        <Text style={{ color: t.sub, marginTop: 14, marginBottom: 8 }}>Heads-up before it is due, so you have time to get ready</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {[[0, 'Off'], [10, '10 min'], [15, '15 min'], [30, '30 min']].map(([v, l]) => <Chip key={String(v)} t={t} label={l} on={feed.lead === v} onPress={() => { tap(); setFeed({ ...feed, lead: v as number }); }} />)}
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
-          <Text style={{ color: t.text, fontSize: 16, flex: 1, paddingRight: 10 }}>Repeat at feed time</Text>
-          <Switch value={feed.alarm} onValueChange={(v) => setFeed({ ...feed, alarm: v })} trackColor={{ true: t.accent, false: t.line }} />
-        </View>
-        <Text style={{ color: t.sub, marginTop: 6 }}>Sends the feed-time alert again every 2 minutes, up to 3 more times, until you open the app. It is marked time-sensitive, but an iPhone on silent can still hold it back. A true ringing alarm is planned.</Text>
-        <Text style={{ color: t.sub, marginTop: 14, marginBottom: 8 }}>Snooze button length</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {[5, 10, 15].map((m) => <Chip key={m} t={t} label={`${m} min`} on={feed.snooze === m} onPress={() => { tap(); setFeed({ ...feed, snooze: m }); }} />)}
-        </View>
-        <Text style={{ color: t.sub }}>Press and hold the feed-time notification to see Snooze.</Text>
-      </Card>
-
-      <ReminderControls t={t} feed={feed} setFeed={setFeed} />
-
-      <Text style={[s.h2, { color: t.text }]}>Baby</Text>
-      <PhotoControls t={t} familyId={familyId} baby={baby} uri={photoUri} onChange={onChange} />
-      <Input t={t} placeholder="Baby's name" value={name} onChangeText={setName} />
-      <Card t={t}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ color: t.text, fontSize: 16 }}>Birth date</Text>
-          {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
-        </View>
-      </Card>
-      <Btn t={t} label="Save baby" onPress={saveBaby} />
-
-      <Text style={[s.h2, { color: t.text }]}>Family</Text>
-      <Card t={t}>
-        <Text style={{ color: t.sub, fontSize: 12 }}>Invite code</Text>
-        <Text selectable style={{ color: t.text, fontSize: 26, fontFamily: F.heavy, letterSpacing: 2, marginVertical: 6 }}>{code}</Text>
-        <Text style={{ color: t.sub, marginBottom: 10 }}>Members: {members.map((m) => m.display_name).join(', ') || '—'}</Text>
-        <Btn t={t} soft label="Share invite code" onPress={() => Share.share({ message: `Join our family on Newborn Rhythm. Invite code: ${code}` })} />
-      </Card>
-
-      <Text style={[s.h2, { color: t.text }]}>Ask AI</Text>
-      <Card t={t}>
-        <Text style={{ color: t.text, marginBottom: 6, fontFamily: F.bold }}>{hasKey ? `Using your own ${provider === 'groq' ? 'Groq' : 'Gemini'} key` : 'Using the built-in Gemini AI'}</Text>
-        <Text style={{ color: t.sub, marginBottom: 10 }}>Ask works without any setup. If you want to use your own AI instead, paste its key below. Gemini and Groq keys are recognized automatically. The key stays only on this iPhone.</Text>
-        <Input t={t} placeholder="Paste your own key (optional)" autoCapitalize="none" autoCorrect={false} secureTextEntry value={key} onChangeText={setKey} />
-        <Btn t={t} label="Save key" onPress={saveKey} />
-        {hasKey && <View style={{ marginTop: 10 }}><Btn t={t} soft label="Remove my key" onPress={removeKey} /></View>}
-        <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontFamily: F.bold }}>Get a free Gemini key ›</Text></Pressable>
-      </Card>
-
-      <View style={{ height: 20 }} />
-      <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
-      <View style={{ height: 10 }} />
-      <Btn t={t} soft label="Delete my account" onPress={deleteAccount} />
-      {PRIVACY_URL ? <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 14, fontFamily: F.bold }}>Privacy policy</Text></Pressable> : null}
-      {TERMS_URL ? <Pressable onPress={() => Linking.openURL(TERMS_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Terms and community rules</Text></Pressable> : null}
-      {SUPPORT_EMAIL ? <Pressable onPress={() => Linking.openURL('mailto:' + SUPPORT_EMAIL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 10, fontFamily: F.bold }}>Contact support</Text></Pressable> : null}
-      <Text style={{ color: t.sub, textAlign: 'center', marginTop: 16, fontSize: 12 }}>Newborn Rhythm version {VERSION}</Text>
-      <Pressable onPress={() => { tap(); setShowLog(!showLog); }} hitSlop={10}>
-        <Text style={{ color: t.sub, textAlign: 'center', marginTop: 12, fontSize: 11, opacity: 0.7 }}>{showLog ? 'Hide version history' : 'Version history'}</Text>
-      </Pressable>
-      {showLog && CHANGELOG.map((c) => (
-        <View key={c.v} style={{ marginTop: 12, paddingHorizontal: 8 }}>
-          <Text style={{ color: t.sub, fontSize: 12, fontFamily: F.bold }}>{c.v}</Text>
-          {c.notes.map((n, i) => <Text key={i} style={{ color: t.sub, fontSize: 12, lineHeight: 17, marginTop: 2 }}>• {n}</Text>)}
-        </View>
-      ))}
-    </ScrollView>
-  );
-}
+  const signOut = () => Alert.alert('Sign out?', 'Feeding and schedule reminders stop on this phone until you sign in again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => { endSession(); } }]);
+  return <Settings {...p} version={VERSION} links={{ support: SUPPORT_EMAIL, privacy: PRIVACY_URL, terms: TERMS_URL }} deleteAccount={deleteAccount} signOut={signOut} />;
+});
 
 const s = StyleSheet.create({
   h1: { fontSize: 32, fontFamily: 'Nunito_800ExtraBold', marginBottom: 12 },

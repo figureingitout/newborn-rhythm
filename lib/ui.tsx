@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Animated, Dimensions, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { tapped } from './analytics';
 
 export const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
 export const tap = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); };
@@ -16,12 +17,12 @@ export const s = StyleSheet.create({
 });
 
 export const Btn = ({ t, label, onPress, soft, danger }: any) => (
-  <Pressable onPress={onPress} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+  <Pressable onPress={onPress ? (e: any) => { tapped(label); onPress(e); } : undefined} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
     <Text style={{ color: danger ? '#5A1F1F' : soft ? t.text : '#fff', fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
   </Pressable>
 );
 export const Chip = ({ t, label, on, onPress }: any) => (
-  <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
+  <Pressable onPress={onPress ? (e: any) => { tapped(label); onPress(e); } : undefined} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
     <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.bold }}>{label}</Text>
   </Pressable>
 );
@@ -44,6 +45,8 @@ const SCREEN_W = Dimensions.get('window').width;
 export function SwipeRow({ children, onDelete }: any) {
   const x = useRef(new Animated.Value(0)).current;
   const busy = useRef(false);
+  const del = useRef(onDelete);
+  del.current = onDelete;
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
     onPanResponderTerminationRequest: () => false,
@@ -53,7 +56,7 @@ export function SwipeRow({ children, onDelete }: any) {
       if (g.dx < -SCREEN_W * 0.35 || (g.vx < -0.9 && g.dx < -60)) {
         busy.current = true;
         Animated.timing(x, { toValue: -SCREEN_W, duration: 160, useNativeDriver: true }).start(() => {
-          onDelete();
+          del.current();
           x.setValue(0);
           busy.current = false;
         });

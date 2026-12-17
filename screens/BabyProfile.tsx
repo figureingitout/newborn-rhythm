@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Avatar } from '../lib/photo';
+import { fullName } from '../lib/kids';
 import { DateField } from '../lib/pickers';
 import { Btn, Card, F, Input, KB, s, tap } from '../lib/ui';
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -32,7 +33,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const load = useCallback(async () => {
     const [m, v, b] = await Promise.all([
       supabase.from('baby_measurements').select('*').eq('baby_id', baby.id).order('measured_on', { ascending: false }),
-      supabase.from('doctor_visits').select('id,visited_at,weight_oz,length_in,head_in').eq('family_id', familyId).order('visited_at', { ascending: false }),
+      supabase.from('doctor_visits').select('id,visited_at,weight_oz,length_in,head_in').eq('family_id', familyId).or(`baby_id.eq.${baby.id},baby_id.is.null`).order('visited_at', { ascending: false }),
       supabase.from('babies').select('*').eq('id', baby.id).limit(1),
     ]);
     setMeas(m.data ?? []);
@@ -88,7 +89,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
           <View style={{ marginRight: 14 }}><Avatar uri={photoUri} size={72} t={t} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text>
+            <Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{fullName(baby)}</Text>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt}{baby.birth_date ? `${ageTxt ? ' · ' : ''}Born ${dateTxt(String(baby.birth_date))}` : ''}</Text>
           </View>
         </View>
