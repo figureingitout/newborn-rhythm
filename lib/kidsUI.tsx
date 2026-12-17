@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, KID_LOOK, usePhoto } from './photo';
+import { firstName } from './kids';
 import { F, tap } from './ui';
 
 // A tap on a name switches which child the app shows. Hidden with one child.
@@ -10,10 +11,10 @@ function KidChip({ t, kid, on, onPress }: any) {
   const look = KID_LOOK[kid.sex] ?? null;
   const ring = look?.accent ?? t.accent;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Show ${kid.name}`} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Show ${firstName(kid)}`} onPress={onPress}
       style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4, paddingLeft: 4, paddingRight: 14, borderRadius: 22, backgroundColor: on ? t.card : 'transparent', borderWidth: 1.5, borderColor: on ? ring : t.sub + '44', marginRight: 8 }}>
       <Avatar uri={uri} size={28} t={t} sex={kid.sex} />
-      <Text numberOfLines={1} style={{ color: on ? t.text : t.sub, fontFamily: F.bold, fontSize: 15, marginLeft: 7, maxWidth: 120 }}>{kid.name}</Text>
+      <Text numberOfLines={1} style={{ color: on ? t.text : t.sub, fontFamily: F.bold, fontSize: 15, marginLeft: 7, maxWidth: 120 }}>{firstName(kid)}</Text>
     </Pressable>
   );
 }

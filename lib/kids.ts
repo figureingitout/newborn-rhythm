@@ -31,3 +31,17 @@ export const isRepeatId = (id: string) => isFeedId(id) && /-r\d+$/.test(id);
 
 // The boy or girl look follows the child; a child without one keeps this phone's own choice.
 export const lookFor = (kid: { sex?: Sex | null } | null | undefined, phone: Sex): Sex => (kid?.sex === 'boy' || kid?.sex === 'girl' ? kid.sex : phone);
+
+// Names: `name` holds the first name once middle_name or last_name are set.
+// Settings saves empty strings, not null, so a saved two-word first name stays whole.
+// Before that, older rows may hold a whole name in `name`, so split it on spaces.
+type Named = { name?: string | null; middle_name?: string | null; last_name?: string | null };
+export function splitName(b: Named | null | undefined) {
+  const name = (b?.name ?? '').trim();
+  if (b && (b.middle_name != null || b.last_name != null)) return { first: name, middle: (b.middle_name ?? '').trim(), last: (b.last_name ?? '').trim() };
+  const w = name.split(/\s+/).filter(Boolean);
+  if (w.length < 2) return { first: name, middle: '', last: '' };
+  return { first: w[0], middle: w.slice(1, -1).join(' '), last: w[w.length - 1] };
+}
+export const firstName = (b: Named | null | undefined) => splitName(b).first || 'Baby';
+export const fullName = (b: Named | null | undefined) => { const n = splitName(b); return [n.first, n.middle, n.last].filter(Boolean).join(' ') || 'Baby'; };

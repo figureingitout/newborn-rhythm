@@ -8,6 +8,7 @@ import { Avatar, PhotoControls, usePhoto } from '../lib/photo';
 import { DateField } from '../lib/pickers';
 import { currentUserId, supabase } from '../lib/supabase';
 import { Btn, F, Input, KB, tap } from '../lib/ui';
+import { firstName, splitName } from '../lib/kids';
 import ChangePassword from './ChangePassword';
 import { needsName, saveName } from './Family';
 
@@ -104,9 +105,21 @@ const asIso = (d: Date | null) => (d ? `${d.getFullYear()}-${String(d.getMonth()
 
 const SEXES = [['girl', 'Girl'], ['boy', 'Boy']];
 
+function NameRow({ t, label, value, onChange, placeholder, autoFocus }: any) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
+      <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
+      <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder ?? label} placeholderTextColor={t.sub} returnKeyType="done" maxLength={40} autoFocus={autoFocus} autoCapitalize="words" style={{ flex: 1, textAlign: 'right', color: t.text, fontFamily: F.semi, fontSize: 16, paddingVertical: 14, marginLeft: 12 }} />
+    </View>
+  );
+}
+
 function BabyPage({ t, familyId, baby, phoneLook, onChange }: any) {
   const photoUri = usePhoto(baby.photo_path);
-  const [name, setName] = useState(baby.name);
+  const parts = splitName(baby);
+  const [first, setFirst] = useState(parts.first);
+  const [middle, setMiddle] = useState(parts.middle);
+  const [last, setLast] = useState(parts.last);
   const [sex, setSex] = useState<string | null>(baby.sex ?? null);
   useEffect(() => { setSex(baby.sex ?? null); }, [baby.id, baby.sex]);
   const saveSex = async (v: string) => {
@@ -118,11 +131,11 @@ function BabyPage({ t, familyId, baby, phoneLook, onChange }: any) {
   };
   const [birth, setBirth] = useState<Date | null>(asDate(baby.birth_date));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setName(baby.name); setBirth(asDate(baby.birth_date)); }, [baby.id, baby.name, baby.birth_date]);
-  const changed = (!!name.trim() && name.trim() !== baby.name) || asIso(birth) !== (baby.birth_date ?? null);
+  useEffect(() => { const n = splitName(baby); setFirst(n.first); setMiddle(n.middle); setLast(n.last); setBirth(asDate(baby.birth_date)); }, [baby.id, baby.name, baby.middle_name, baby.last_name, baby.birth_date]);
+  const changed = (!!first.trim() && (first.trim() !== parts.first || middle.trim() !== parts.middle || last.trim() !== parts.last)) || asIso(birth) !== (baby.birth_date ?? null);
   const save = async () => {
     setBusy(true);
-    const { error } = await supabase.from('babies').update({ name: name.trim() || baby.name, birth_date: asIso(birth) }).eq('id', baby.id);
+    const { error } = await supabase.from('babies').update({ name: first.trim() || parts.first, middle_name: middle.trim(), last_name: last.trim(), birth_date: asIso(birth) }).eq('id', baby.id);
     if (error) { setBusy(false); return Alert.alert('Could not save', error.message); }
     tap(); await onChange(); setBusy(false);
   };
@@ -130,10 +143,9 @@ function BabyPage({ t, familyId, baby, phoneLook, onChange }: any) {
     <View>
       <PhotoControls t={t} familyId={familyId} baby={baby} uri={photoUri} onChange={onChange} />
       <Group t={t}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
-          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Name</Text>
-          <TextInput accessibilityLabel="Baby's name" value={name} onChangeText={setName} placeholder="Baby's name" placeholderTextColor={t.sub} returnKeyType="done" style={{ flex: 1, textAlign: 'right', color: t.text, fontFamily: F.semi, fontSize: 16, paddingVertical: 14, marginLeft: 12 }} />
-        </View>
+        <NameRow t={t} label="First name" value={first} onChange={setFirst} />
+        <NameRow t={t} label="Middle name" value={middle} onChange={setMiddle} placeholder="Optional" />
+        <NameRow t={t} label="Last name" value={last} onChange={setLast} placeholder="Optional" />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 }}>
           <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Birth date</Text>
           {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable hitSlop={10} onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
@@ -149,6 +161,8 @@ function BabyPage({ t, familyId, baby, phoneLook, onChange }: any) {
 
 function AddKidPage({ t, familyId, count, onAdded }: any) {
   const [name, setName] = useState('');
+  const [middle, setMiddle] = useState('');
+  const [last, setLast] = useState('');
   const [birth, setBirth] = useState<Date | null>(new Date());
   const [sex, setSex] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,7 +170,7 @@ function AddKidPage({ t, familyId, count, onAdded }: any) {
     const n = name.trim();
     if (!n) return Alert.alert('Type a name first');
     setBusy(true);
-    const { data, error } = await supabase.from('babies').insert({ family_id: familyId, name: n, birth_date: asIso(birth), sex }).select('id').single();
+    const { data, error } = await supabase.from('babies').insert({ family_id: familyId, name: n, middle_name: middle.trim(), last_name: last.trim(), birth_date: asIso(birth), sex }).select('id').single();
     setBusy(false);
     if (error) return Alert.alert('Could not add', error.message);
     tap(); onAdded(data.id);
@@ -168,10 +182,9 @@ function AddKidPage({ t, familyId, count, onAdded }: any) {
   return (
     <View>
       <Group t={t}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
-          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Name</Text>
-          <TextInput accessibilityLabel="Child's name" value={name} onChangeText={setName} placeholder="First name" placeholderTextColor={t.sub} returnKeyType="done" maxLength={40} autoFocus style={{ flex: 1, textAlign: 'right', color: t.text, fontFamily: F.semi, fontSize: 16, paddingVertical: 14, marginLeft: 12 }} />
-        </View>
+        <NameRow t={t} label="First name" value={name} onChange={setName} autoFocus />
+        <NameRow t={t} label="Middle name" value={middle} onChange={setMiddle} placeholder="Optional" />
+        <NameRow t={t} label="Last name" value={last} onChange={setLast} placeholder="Optional" />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 }}>
           <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Birth date</Text>
           {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable hitSlop={10} onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
@@ -191,7 +204,7 @@ function KidRow({ t, kid, onPress }: any) {
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
       <Avatar uri={uri} size={48} t={t} sex={kid.sex} />
       <View style={{ flex: 1, marginLeft: 12 }}>
-        <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 18 }}>{kid.name}</Text>
+        <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 18 }}>{firstName(kid)}</Text>
         <Text style={{ color: t.sub, fontFamily: F.semi, marginTop: 1 }}>{born ? `Born ${born}` : 'Add a birth date'}</Text>
       </View>
       <Ionicons name="chevron-forward" size={18} color={t.sub} />
@@ -328,7 +341,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
       {page ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14, marginTop: 4 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={go('')} hitSlop={12} style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, shadow]}><Ionicons name="chevron-back" size={22} color={t.accent} /></Pressable>
-          <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, flex: 1 }}>{pageKid ? pageKid.name : page === 'add' ? 'Add a child' : TITLES[page]}</Text>
+          <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, flex: 1 }}>{pageKid ? firstName(pageKid) : page === 'add' ? 'Add a child' : TITLES[page]}</Text>
         </View>
       ) : <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 32, marginBottom: 12 }}>Settings</Text>}
 
@@ -360,7 +373,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
       {page === 'look' ? (
         <View>
           <Group t={t} note="Girl or boy is set on each child's page. Light or dark only changes this phone.">
-            <Row t={t} label={`Girl or boy for ${baby.name}`} value={(baby.sex ?? phoneLook) === 'boy' ? 'Boy' : 'Girl'} onPress={go(`baby:${baby.id}`)} />
+            <Row t={t} label={`Girl or boy for ${firstName(baby)}`} value={(baby.sex ?? phoneLook) === 'boy' ? 'Boy' : 'Girl'} onPress={go(`baby:${baby.id}`)} />
             <Pick t={t} label="Light or dark" items={[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} value={prefs.appearance ?? 'auto'} onChange={(a: string) => setPrefs({ ...prefs, appearance: a })} />
           </Group>
           <Group t={t} title="Chat bubble" note="Hold the bubble, then drag it anywhere. It goes home when the app is closed."><Row t={t} label="Put it back in its spot" color={t.accent} right={null} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} /></Group>

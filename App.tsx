@@ -13,7 +13,7 @@ import { currentUserId, hasSession, supabase } from './lib/supabase';
 import { forgetPhotos, usePhoto, Avatar } from './lib/photo';
 import { clearLocal, readBoot, writeBoot } from './lib/local';
 import { toRow, useLogs, Draft, Kind } from './lib/logs';
-import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, lookFor, pickKid } from './lib/kids';
+import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, firstName, lookFor, pickKid } from './lib/kids';
 import { KidBar, Motif } from './lib/kidsUI';
 import { Confetti } from './lib/confetti';
 import { Keep, useTick } from './lib/keep';
@@ -189,7 +189,7 @@ const dateTrigger = (d: Date): any => ({ type: Notifications.SchedulableTriggerI
 type FeedKid = { name: string; lastStart: string | null };
 async function scheduleOne(cfg: FeedCfg, kid: FeedKid, i: number) {
   if (!kid.lastStart) return;
-  const ids = feedIds(i), babyName = kid.name, data = { name: babyName, i };
+  const ids = feedIds(i), babyName = firstName(kid), data = { name: babyName, i };
   const hours = hoursFor(cfg, new Date(kid.lastStart));
   const when = new Date(+new Date(kid.lastStart) + hours * 3600000);
   if (+when <= Date.now()) return;
@@ -311,13 +311,13 @@ export default function App() {
   const kidEntries = useMemo(() => forKid(allLogs.entries, baby?.id, many), [allLogs.entries, baby?.id, many]);
   const logs = useMemo(() => (kidEntries === allLogs.entries ? allLogs : { ...allLogs, entries: kidEntries }), [allLogs, kidEntries]);
   const { entries, load } = logs;
-  const feedKids = kids.map((k) => ({ name: k.name, lastStart: kidLastFeed(allLogs.entries, k.id, many, FEEDS) }));
+  const feedKids = kids.map((k) => ({ name: firstName(k), lastStart: kidLastFeed(allLogs.entries, k.id, many, FEEDS) }));
   const feedKey = JSON.stringify(feedKids);
   const photoUri = usePhoto(baby?.photo_path);
   const feedRef = useRef(feed);
   feedRef.current = feed;
   const nameRef = useRef('Baby');
-  nameRef.current = baby?.name ?? 'Baby';
+  nameRef.current = firstName(baby);
 
   useEffect(() => {
     let live = true;
@@ -366,7 +366,7 @@ export default function App() {
     if (!uid || !(await hasSession())) return;
     const { data: m, error } = await supabase.from('family_members').select('family_id').limit(1);
     const fid: string | null = m?.[0]?.family_id ?? null;
-    const b = fid ? await supabase.from('babies').select('id,name,birth_date,photo_path,sex,created_at').eq('family_id', fid).order('created_at').order('id') : null;
+    const b = fid ? await supabase.from('babies').select('id,name,middle_name,last_name,birth_date,photo_path,sex,created_at').eq('family_id', fid).order('created_at').order('id') : null;
     if (uidRef.current !== uid) return;
     if (error || b?.error) {
       if (!famRef.current) { hideSplash(); Alert.alert('Could not connect', 'Check your connection and try again.', [{ text: 'Try again', onPress: () => { loadFamily(); } }]); }
@@ -772,7 +772,7 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveF
 
         {kids.length > 1 && !editing && kind !== 'pump' ? (
           <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', backgroundColor: t.card, borderRadius: 16, padding: 4, marginBottom: 12 }}>
-            {[...kids.map((k: any) => ({ key: k.id, label: k.name, ids: [k.id] })), { key: 'all', label: kids.length === 2 ? 'Both' : 'All', ids: kids.map((k: any) => k.id) }].map((o) => {
+            {[...kids.map((k: any) => ({ key: k.id, label: firstName(k), ids: [k.id] })), { key: 'all', label: kids.length === 2 ? 'Both' : 'All', ids: kids.map((k: any) => k.id) }].map((o) => {
               const on = whom.length === o.ids.length && o.ids.every((id) => whom.includes(id));
               return (
                 <Pressable key={o.key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => { tap(); setWhom(o.ids); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: on ? t.accent : 'transparent' }}>
@@ -1048,10 +1048,10 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
       <ScrollView scrollsToTop={showing} contentContainerStyle={{ padding: 16, paddingBottom: 150 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
         <Motif t={t} sex={t.mode} />
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} sex={t.mode} /></View>
+          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={84} t={t} sex={t.mode} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
-            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
+            <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text numberOfLines={1} style={[s.h1, { color: t.text, marginBottom: 0, flexShrink: 1 }]}>{firstName(baby)}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{ageTxt ? `${ageTxt} · ` : ''}{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
             <WeatherChip t={t} F={F} active={showing} />
           </View>

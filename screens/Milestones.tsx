@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { supabase } from '../lib/supabase';
 import { Card, F, s, tap } from '../lib/ui';
 import { Confetti } from '../lib/confetti';
+import { firstName } from '../lib/kids';
 import { AGE_NOTES, AGE_NOTE_FOOTER, FEED_MILESTONES, ageInDays, daysToGo, feedBadge, stageProgress } from '../lib/milestones';
 
 const HERO_MARK: Record<string, string> = { girl: '🌸', boy: '🚀' };
@@ -26,7 +27,7 @@ export default function Milestones({ t, familyId, baby, active = true }: any) {
     return () => { on = false; };
   }, [familyId, baby.id, active]);
 
-  const name = (baby && baby.name) || 'Baby';
+  const name = firstName(baby);
   const birth = baby && baby.birth_date ? String(baby.birth_date).slice(0, 10) + 'T12:00:00' : null;
   const days = birth ? ageInDays(birth) : 0;
   const dateFor = (d: number) => (birth ? new Date(+new Date(birth) + d * 86400000).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
