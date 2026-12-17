@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 
 type Loc = { mode: 'city' | 'gps'; lat: number; lon: number; name: string };
 type Wx = { temp: number; feels: number; code: number; wind: number; hi: number; lo: number; rain: number; day: boolean; at: number };
-type Tip = { emoji: string; text: string; warn: boolean };
+type Tip = { emoji: string; text: string; warn: boolean; more?: string[] };
 
 const KEY = 'nr_weather_loc';
 const LAST = 'nr_weather_last';
@@ -29,19 +29,49 @@ function sky(code: number, day: boolean): [string, string] {
   return ['🌡️', 'Weather'];
 }
 
+// The practical things that are easy to miss on a cold or wet day with a newborn.
+const COLD = [
+  'Car seat: no puffy coat or snowsuit under the straps. Buckle baby in regular clothes, snug, then lay a blanket or the coat over the top.',
+  'Dress baby in one more layer than you have on. A hat matters most, since babies lose a lot of heat through their head.',
+  'Check warmth on the back of the neck or the chest. Cool hands and feet are normal; sweaty or flushed means too warm.',
+  'Take the hat and extra layers off once you are inside a warm store, house or car.',
+  'Warm up the car before you bring baby out, and pack a spare outfit and an extra blanket.',
+  'For sleep: a sleep sack instead of loose blankets, and keep the room around 68 to 72°F.',
+];
+const VERY_COLD = [
+  'Keep time outside to a few minutes at a time. Cheeks, ears and fingers get cold fast.',
+  'Pale or blotchy skin, or a baby who is unusually quiet and floppy, means get inside and warm up now. Call the doctor if it does not pass.',
+];
+const RAIN = [
+  'Bring the stroller rain cover, or a light blanket over the car seat canopy. Keep baby\'s face uncovered so air gets in.',
+  'Pack a spare outfit, extra diapers, burp cloths and a plastic bag for anything wet.',
+  'Damp clothes make a baby cold quickly. Change them as soon as you are inside.',
+  'Wet steps and parking lots are slippery when you are carrying the car seat. Take your time, and park close if you can.',
+  'Leave a little earlier. Traffic is slower and you will want time to get baby in and out without rushing.',
+];
+const SNOW = [
+  'Clear snow from the car\'s tailpipe before running the heat with baby inside.',
+  'Clear and salt the steps before you carry baby out, or use a carrier to keep both hands free.',
+];
+const STORM = [
+  'Charge your phones and keep a flashlight where you can find it in the dark.',
+  'If you use formula, keep a few bottles of ready-to-feed on hand in case the power or water goes out.',
+  'If you pump, know where the hand pump is. In a power cut keep the freezer shut: a full one keeps milk frozen for about two days.',
+];
+
 function tips(w: Wx): Tip[] {
   const out: Tip[] = [];
   const f = w.feels;
   const wet = (w.code >= 51 && w.code <= 67) || (w.code >= 80 && w.code <= 82);
   const snow = (w.code >= 71 && w.code <= 77) || w.code === 85 || w.code === 86;
-  if (w.code >= 95) out.push({ emoji: '⛈️', text: 'Thunderstorms around. Best to stay in with the baby.', warn: true });
-  if (f <= 25) out.push({ emoji: '🥶', text: 'Very cold. Keep outings short and well bundled, and cover head, hands and feet.', warn: true });
-  else if (f <= 45) out.push({ emoji: '🧥', text: 'Cold out. Dress baby in warm layers and cover head, hands and feet.', warn: true });
+  if (w.code >= 95) out.push({ emoji: '⛈️', text: 'Thunderstorms around. Best to stay in with the baby.', warn: true, more: STORM });
+  if (f <= 25) out.push({ emoji: '🥶', text: 'Very cold. Keep outings short and well bundled, and cover head, hands and feet.', warn: true, more: [...COLD, ...VERY_COLD] });
+  else if (f <= 45) out.push({ emoji: '🧥', text: 'Cold out. Dress baby in warm layers and cover head, hands and feet.', warn: true, more: COLD });
   if (f >= 90) out.push({ emoji: '🥵', text: 'Hot out. Stay in shade or air conditioning, offer feeds often, and never leave baby in a parked car.', warn: true });
   else if (f >= 80) out.push({ emoji: '😎', text: 'Warm. Dress baby in light layers and keep out of direct sun.', warn: true });
-  if (wet) out.push({ emoji: '☔', text: 'Wet weather. Plan for a cover and dry clothes if you go out.', warn: true });
-  else if (!snow && w.rain >= 50) out.push({ emoji: '☔', text: 'Rain is likely today (' + Math.round(w.rain) + '%). Keep a cover handy.', warn: true });
-  if (snow) out.push({ emoji: '❄️', text: 'Snow in the forecast. Watch for slick paths and keep baby warm and dry.', warn: true });
+  if (wet) out.push({ emoji: '☔', text: 'Wet weather. Plan for a cover and dry clothes if you go out.', warn: true, more: RAIN });
+  else if (!snow && w.rain >= 50) out.push({ emoji: '☔', text: 'Rain is likely today (' + Math.round(w.rain) + '%). Keep a cover handy.', warn: true, more: RAIN });
+  if (snow) out.push({ emoji: '❄️', text: 'Snow in the forecast. Watch for slick paths and keep baby warm and dry.', warn: true, more: SNOW });
   if (w.wind >= 20) out.push({ emoji: '💨', text: 'Windy (' + Math.round(w.wind) + ' mph). Shield baby from the wind outdoors.', warn: true });
   if (!out.length && f > 45 && f < 80) out.push({ emoji: '🌳', text: 'Comfortable out. A short stroller walk could be nice.', warn: false });
   return out;
@@ -93,6 +123,7 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [more, setMore] = useState<number | null>(null);
 
   const refresh = useCallback(async (l: Loc, force: boolean) => {
     const key = keyFor(l);
@@ -187,7 +218,8 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable onPress={() => setOpen(false)} style={{ flex: 1, backgroundColor: '#00000066', paddingTop: 90, paddingHorizontal: 16 }}>
-          <Pressable onPress={() => {}} style={{ backgroundColor: t.card, borderRadius: 24, padding: 18 }}>
+          <Pressable onPress={() => {}} style={{ backgroundColor: t.card, borderRadius: 24, maxHeight: '88%' }}>
+           <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 18 }}>Weather{loc ? ' · ' + loc.name : ''}</Text>
               <Pressable onPress={() => setOpen(false)} hitSlop={10}><Text style={{ color: t.accent, fontFamily: F.bold }}>Close</Text></Pressable>
@@ -203,9 +235,20 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
                   <View style={{ flex: 1 }}><Text style={sub}>Wind</Text><Text style={{ color: t.text, fontFamily: F.bold }}>{Math.round(wx.wind)} mph</Text></View>
                 </View>
                 {list.map((x, i) => (
-                  <View key={i} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, padding: 10, borderRadius: 14, backgroundColor: x.warn ? t.accent + '22' : t.line }}>
-                    <Text style={{ fontSize: 22, marginRight: 10 }}>{x.emoji}</Text>
-                    <Text style={{ color: t.text, flex: 1, lineHeight: 19 }}>{x.text}</Text>
+                  <View key={i} style={{ marginTop: 10, padding: 10, borderRadius: 14, backgroundColor: x.warn ? t.accent + '22' : t.line }}>
+                    <Pressable disabled={!x.more} onPress={() => setMore(more === i ? null : i)} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 22, marginRight: 10 }}>{x.emoji}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: t.text, lineHeight: 19 }}>{x.text}</Text>
+                        {x.more ? <Text style={{ color: t.accent, fontFamily: F.bold, marginTop: 4 }}>{more === i ? 'Hide' : 'What to know (' + x.more.length + ')'}</Text> : null}
+                      </View>
+                    </Pressable>
+                    {x.more && more === i ? x.more.map((m, j) => (
+                      <View key={j} style={{ flexDirection: 'row', marginTop: 8, paddingLeft: 32 }}>
+                        <Text style={{ color: t.sub, marginRight: 6 }}>•</Text>
+                        <Text style={{ color: t.text, flex: 1, lineHeight: 19 }}>{m}</Text>
+                      </View>
+                    )) : null}
                   </View>
                 ))}
                 <Text style={{ color: t.sub, fontSize: 11, marginTop: 8 }}>General comfort tips only, not medical advice. Updated {new Date(wx.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</Text>
@@ -220,6 +263,7 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
             </View>
             {loc ? <Pressable onPress={removeLoc} style={{ marginTop: 10, alignItems: 'center' }}><Text style={{ color: t.sub }}>Remove location</Text></Pressable> : null}
             <Text style={{ color: t.sub, fontSize: 11, marginTop: 10 }}>Weather data by Open-Meteo.com</Text>
+           </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>

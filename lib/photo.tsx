@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Image, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Animated, Easing, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './supabase';
@@ -75,13 +75,40 @@ export function Avatar({ uri, size, t, sex }: any) {
     );
   if (!look || size < 40) return face;
   const b = Math.round(size * 0.34);
+  const badge = (
+    <View style={{ width: b, height: b, borderRadius: b / 2, backgroundColor: look.accent, borderWidth: 2, borderColor: t.card, alignItems: 'center', justifyContent: 'center' }}>
+      <Ionicons name={look.badge as any} size={Math.round(b * 0.55)} color="#fff" style={look.badge === 'rocket' ? { transform: [{ rotate: '-45deg' }] } : undefined} />
+    </View>
+  );
   return (
     <View style={{ width: size, height: size }}>
       {face}
-      <View style={{ position: 'absolute', right: -2, bottom: -2, width: b, height: b, borderRadius: b / 2, backgroundColor: look.accent, borderWidth: 2, borderColor: t.card, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={look.badge as any} size={Math.round(b * 0.55)} color="#fff" />
-      </View>
+      {look.badge === 'rocket'
+        ? <Orbit size={size} b={b}>{badge}</Orbit>
+        : <View style={{ position: 'absolute', right: -2, bottom: -2 }}>{badge}</View>}
     </View>
+  );
+}
+
+// The rocket flies once around the photo, nose along the circle, then parks at the bottom right.
+// A full-size layer turns; the rocket sits on its right edge pointing up, so it always follows the ring.
+function Orbit({ size, b, children }: { size: number; b: number; children: React.ReactNode }) {
+  const turn = useRef(new Animated.Value(45)).current;
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (!live || still) return;
+      turn.setValue(405);
+      Animated.timing(turn, { toValue: 45, duration: 2400, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [turn]);
+  const r = size / 2 + 1;
+  const rotate = turn.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'], extrapolate: 'extend' });
+  return (
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, transform: [{ rotate }] }}>
+      <View style={{ position: 'absolute', left: size / 2 + r - b / 2, top: size / 2 - b / 2 }}>{children}</View>
+    </Animated.View>
   );
 }
 
