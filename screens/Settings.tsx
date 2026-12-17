@@ -8,6 +8,8 @@ import { Avatar, PhotoControls, usePhoto } from '../lib/photo';
 import { DateField } from '../lib/pickers';
 import { currentUserId, supabase } from '../lib/supabase';
 import { Btn, F, Input, KB, tap } from '../lib/ui';
+import * as usage from '../lib/analytics';
+import AdminReport from './AdminReport';
 import ChangePassword from './ChangePassword';
 import { needsName, saveName } from './Family';
 
@@ -34,7 +36,7 @@ export const Row = ({ t, icon, tint, label, value, onPress, right, color }: any)
 export const Seg = ({ t, items, value, onChange, width }: any) => (
   <View style={{ flexDirection: 'row', backgroundColor: t.line, borderRadius: 14, padding: 3, width }}>
     {items.map(([k, l]: any) => (
-      <Pressable key={String(k)} accessibilityRole="button" accessibilityState={{ selected: value === k }} onPress={() => { tap(); onChange(k); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 9, paddingHorizontal: 4, borderRadius: 11, backgroundColor: value === k ? t.accent : 'transparent' }}>
+      <Pressable key={String(k)} accessibilityRole="button" accessibilityState={{ selected: value === k }} onPress={() => { tap(); usage.tapped(typeof l === 'string' ? 'Option: ' + l : 'Option'); onChange(k); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 9, paddingHorizontal: 4, borderRadius: 11, backgroundColor: value === k ? t.accent : 'transparent' }}>
         <Text numberOfLines={1} style={{ color: value === k ? '#fff' : t.text, fontFamily: F.bold, fontSize: 14 }}>{l}</Text>
       </Pressable>
     ))}
@@ -298,7 +300,7 @@ function AccountPage({ t, deleteAccount, signOut }: any) {
   );
 }
 
-const TITLES: Record<string, string> = { feed: 'Feeding reminder', family: 'Family', look: 'Look', ai: 'Ask AI', account: 'Account', help: 'Help and about' };
+const TITLES: Record<string, string> = { admin: 'Usage report', feed: 'Feeding reminder', family: 'Family', look: 'Look', ai: 'Ask AI', account: 'Account', help: 'Help and about' };
 
 export default function Settings({ active, t, familyId, baby, kids = [], setKid, photoUri, onChange, feed, setFeed, prefs, setPrefs, version, links, deleteAccount, signOut }: any) {
   const [page, setPage] = useState('');
@@ -319,6 +321,10 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
   }, [familyId, active, loadMembers]);
 
   const go = (p: string) => () => { tap(); setPage(p); };
+  // Usage report: which Settings pages people open. Child pages are grouped so no names or ids are sent.
+  useEffect(() => { if (active) usage.view(page ? 'Settings/' + (page.startsWith('baby:') ? 'child' : page) : 'Settings'); }, [active, page]);
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => { if (active) usage.isAdmin().then(setAdmin); }, [active]);
   const phoneLook = prefs.mode === 'boy' ? 'boy' : 'girl';
   const pageKid = page.startsWith('baby:') ? kids.find((k: any) => k.id === page.slice(5)) ?? null : null;
   const every = !feed.on ? 'Off' : normalize(feed).smart ? 'By time of day' : `Every ${feed.hours}h`;
@@ -334,6 +340,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
 
       {page === '' ? (
         <View>
+          {admin ? <Group t={t} note="Only you can see this."><Row t={t} icon="stats-chart" tint="#CDE8D5" label="Usage report" onPress={go('admin')} /></Group> : null}
           <Group t={t}>
             {kids.map((k: any) => <KidRow key={k.id} t={t} kid={k} onPress={go(`baby:${k.id}`)} />)}
             <Row t={t} label="Add a child" color={t.accent} right={<Ionicons name="add-circle" size={22} color={t.accent} />} onPress={go('add')} />
@@ -368,6 +375,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
       ) : null}
       {page === 'ai' ? <AiPage t={t} ai={ai} setAi={setAi} /> : null}
       {page === 'account' ? <AccountPage t={t} deleteAccount={deleteAccount} signOut={signOut} /> : null}
+      {page === 'admin' && admin ? <AdminReport t={t} /> : null}
       {page === 'help' ? <HelpPage t={t} version={version} links={links} /> : null}
     </ScrollView>
   );

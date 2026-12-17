@@ -34,6 +34,8 @@ import Settings from './screens/Settings';
 import Milestones from './screens/Milestones';
 import { currentAgeNote } from './lib/milestones';
 import { LogPhoto, LogThumb } from './lib/logPhoto';
+import * as usage from './lib/analytics';
+usage.start();
 
 const VERSION: string = require('./app.json').expo.version;
 const F = { semi: 'Nunito_600SemiBold', bold: 'Nunito_700Bold', heavy: 'Nunito_800ExtraBold' };
@@ -263,6 +265,7 @@ export default function App() {
   const baby = pickKid(kids, kidId);
   const t = useTheme(lookFor(baby, prefs.mode === 'boy' ? 'boy' : 'girl'), prefs.appearance);
   const [tab, setTab] = useState('Today');
+  useEffect(() => { if (tab !== 'Settings') usage.view(tab); }, [tab]);
   const [fbOpen, setFbOpen] = useState(false);
   const [fbMenu, setFbMenu] = useState(false);
   const [fbMode, setFbMode] = useState("ask");
@@ -283,6 +286,7 @@ export default function App() {
       });
       return;
     }
+    usage.track('bubble_moved');
     setPrefsRef.current({ ...prefsRef.current, fab: { x: dg.x, y: dg.y } });
   };
   const fabPan = useRef(PanResponder.create({
@@ -301,7 +305,7 @@ export default function App() {
     onPanResponderRelease: () => {
       clearTimeout(dg.timer);
       if (dg.on) { pinFab(); return; }
-      if (!dg.cancel) { tap(); setFbMenu((v: boolean) => !v); }
+      if (!dg.cancel) { tap(); usage.tapped('Chat bubble'); setFbMenu((v: boolean) => !v); }
     },
     onPanResponderTerminate: () => { clearTimeout(dg.timer); if (dg.on) pinFab(); },
   })).current;
@@ -341,6 +345,7 @@ export default function App() {
       { identifier: 'open', buttonTitle: 'Open app', options: { opensAppToForeground: true } },
     ]).catch(() => {});
     const sub = Notifications.addNotificationResponseReceivedListener(async (r) => {
+      usage.track('notification', r.actionIdentifier === 'snooze' ? 'Snooze' : 'Opened');
       if (r.actionIdentifier !== 'snooze') return;
       try {
         await clearRepeats();
@@ -392,7 +397,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      {tab !== 'Settings' ? <KidBar t={t} kids={kids} kidId={baby.id} setKid={setKid} /> : null}
+      {tab !== 'Settings' ? <KidBar t={t} kids={kids} kidId={baby.id} setKid={(id: string) => { usage.tapped('Switch child'); setKid(id); }} /> : null}
       <View style={{ flex: 1 }}>
         {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
         <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
@@ -405,7 +410,7 @@ export default function App() {
       {fbMenu && (
         <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, transform: [{ translateY: drag.y }], borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
           {([['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']] as [string, string, string][]).map(([k, l, ic]) => (
-            <Pressable key={k} onPress={() => { tap(); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
+            <Pressable key={k} onPress={() => { tap(); usage.tapped('Bubble: ' + l); setFbMode(k); setFbMenu(false); setFbOpen(true); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: t.accent + '26', marginHorizontal: 2 }}>
               <Ionicons name={ic as any} size={18} color={t.accent} style={{ marginRight: 6 }} />
               <Text style={{ color: t.accent, fontFamily: F.heavy, fontSize: 16 }}>{l}</Text>
             </Pressable>
@@ -421,7 +426,7 @@ export default function App() {
         {TABS.map((x) => {
           const on = tab === x.k;
           return (
-            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); setTab(x.k); }}>
+            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); if (tab !== x.k) usage.tapped('Tab: ' + x.k); setTab(x.k); }}>
               <Ionicons name={(x.k === 'Settings' && t.mode === 'girl' ? (on ? 'flower' : 'flower-outline') : on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
               <Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
             </Pressable>
@@ -440,12 +445,12 @@ const ReportsMemo = memo(ReportsTab);
 const MilestonesMemo = memo(Milestones);
 
 const Btn = ({ t, label, onPress, soft, danger }: any) => (
-  <Pressable onPress={onPress} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+  <Pressable onPress={onPress ? (e: any) => { usage.tapped(label); onPress(e); } : undefined} style={({ pressed }) => ({ backgroundColor: danger ? '#F4B6B6' : soft ? t.line : t.accent, padding: 14, borderRadius: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
     <Text style={{ color: danger ? '#5A1F1F' : soft ? t.text : '#fff', fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
   </Pressable>
 );
 const Chip = ({ t, label, on, onPress }: any) => (
-  <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
+  <Pressable onPress={onPress ? (e: any) => { usage.tapped(label); onPress(e); } : undefined} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, marginRight: 8, marginBottom: 8, backgroundColor: on ? t.accent : t.line }}>
     <Text style={{ color: on ? '#fff' : t.text, fontFamily: F.bold }}>{label}</Text>
   </Pressable>
 );
@@ -1015,23 +1020,25 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
   // Each of these shows right away. Saving happens in the background (see lib/logs.ts).
   const endGroup = (k: Kind, at: string) => active.filter((e) => META[e.kind].grp === META[k].grp).forEach((o) => write({ type: 'end', table: o.table!, id: o.id!, at }));
   const stop = (e: Draft) => {
-    tap();
+    tap(); usage.track('timer_stop', e.kind);
     const end = new Date().toISOString();
     write({ type: 'end', table: e.table!, id: e.id!, at: end });
     if (e.kind === 'pump') setModal({ ...e, end });
   };
   const start = (k: Kind) => {
+    usage.track('timer_start', k);
     const now = new Date().toISOString();
     endGroup(k, now);
     write({ type: 'insert', ...toRow(k, base, now, null, null) });
   };
   const press = (k: Kind) => {
-    tap();
+    tap(); usage.tapped('Tile: ' + k);
     const a = META[k].timed ? active.find((e) => e.kind === k) : undefined;
     if (a) return stop(a);
     setModal({ kind: k, at: new Date().toISOString(), end: null, oz: null, notes: null });
   };
   const onSave = (d: Draft, oldPhoto?: string | null) => {
+    usage.track(d.id ? 'log_edit' : 'log_add', d.kind, { kids: d.for?.length ?? 1, photo: !!d.photoPath, note: !!d.notes });
     if (!d.id && META[d.kind].timed && !d.end) endGroup(d.kind, new Date().toISOString());
     if (!d.id && d.for && d.for.length > 1) {
       // One entry for each child, saved the same way as a single one.
@@ -1045,13 +1052,14 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
     setModal(null);
   };
   const removeEntry = (d: Draft) => {
-    tap(); setModal(null); setUndo(d);
+    tap(); usage.track('log_delete', d.kind); setModal(null); setUndo(d);
     write({ type: 'remove', table: d.table!, id: d.id! }).then((ok) => { if (!ok) setUndo((u) => (u === d ? null : u)); });
   };
   const removeRef = useRef(removeEntry); removeRef.current = removeEntry;
   const onRemove = useCallback((d: Draft) => removeRef.current(d), []);
   const doUndo = () => {
     if (!undo) return;
+    usage.track('log_undo', undo.kind);
     write({ type: 'insert', ...toRow(undo.kind, baseFor(undo.babyId), undo.at, undo.end, undo.oz, undo) });
     setUndo(null);
   };
@@ -1145,7 +1153,7 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
             const k = (isD ? 'pee' : tk) as Kind;
             const on = !isD && active.some((e) => e.kind === k);
             return (
-              <Press key={tk} onPress={() => (isD ? (tap(), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
+              <Press key={tk} onPress={() => (isD ? (tap(), usage.tapped('Tile: diaper'), setModal({ kind: 'pee', at: new Date().toISOString(), end: null, oz: null, notes: null, diaper: true })) : press(k))} onLongPress={() => { if ((k === 'nurseL' || k === 'nurseR' || k === 'pump') && !on) { tap(); start(k); } }} style={[s.tile, { backgroundColor: isD ? PAL.pee : META[k].color, borderWidth: on ? 3 : 0, borderColor: t.ink }]}>
                 <Text style={{ fontSize: 44, lineHeight: 52 }}>{isD ? '🧷' : META[k].emoji}</Text>
                 <Text style={{ color: t.ink, fontFamily: F.heavy, fontSize: 13, marginTop: 4 }}>{on ? (k === 'sleep' ? 'Wake' : 'Stop') : isD ? 'Diaper' : META[k].label}</Text>
               </Press>
