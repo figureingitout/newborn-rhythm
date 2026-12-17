@@ -1,4 +1,7 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.34', notes: ['Forgot your password? You can now reset it from the sign-in screen with an emailed code.'] },
+  { v: '0.9.33', notes: ['You can now change your password in Settings.'] },
+  { v: '0.9.32', notes: ['New Milestones tab: see every age milestone and your feed milestones in one place.'] },
   { v: '0.9.31', notes: ['Replacing or removing a log photo now deletes the old file when you save.'] },
   { v: '0.9.30', notes: ['Deleting your account now also removes your family\'s photos when you are the only member.'] },
   { v: '0.9.29', notes: ['Age milestone banners now stay for three days instead of one.'] },

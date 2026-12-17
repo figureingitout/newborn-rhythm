@@ -25,6 +25,9 @@ import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
 import BabyProfile from './screens/BabyProfile';
+import AuthWithReset from './screens/AuthWithReset';
+import ChangePassword from './screens/ChangePassword';
+import Milestones from './screens/Milestones';
 import { currentAgeNote } from './lib/milestones';
 import { LogPhoto, LogThumb } from './lib/logPhoto';
 
@@ -233,12 +236,13 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
   } catch {}
 }
 
-const TAB_C: Record<string, string> = { Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
+const TAB_C: Record<string, string> = { Milestones: '#E5B54B', Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
   // Community tab is parked (hidden). To bring it back, add { k: 'Community', on: 'people', off: 'people-outline' } to this list.
   { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
+  { k: 'Milestones', on: 'trophy', off: 'trophy-outline' },
   { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];
 
@@ -347,7 +351,7 @@ export default function App() {
   useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
 
   if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
-  if (!session) return <Auth t={t} />;
+  if (!session) return <AuthWithReset t={t}><Auth t={t} /></AuthWithReset>;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
   const openFeedback = () => setFbOpen(true);
 
@@ -359,6 +363,7 @@ export default function App() {
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
+        {tab === 'Milestones' && <Milestones t={t} familyId={familyId} baby={baby} />}
         {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
       </View>
       {fbMenu && (
@@ -1287,6 +1292,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Family</Text>
+      <ChangePassword t={t} />
       <FamilyCard t={t} familyId={familyId} />
 
         {/* community-hidden */}
