@@ -4,13 +4,14 @@ import { supabase } from '../lib/supabase';
 import { Card, F, s } from '../lib/ui';
 import { AGE_NOTES, AGE_NOTE_FOOTER, FEED_MILESTONES, ageInDays } from '../lib/milestones';
 
-export default function Milestones({ t, familyId, baby }: any) {
+export default function Milestones({ t, familyId, baby, active = true }: any) {
   const [feeds, setFeeds] = useState<number | null>(null);
   useEffect(() => {
+    if (!active) return;
     let on = true;
-    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count }: any) => { if (on) setFeeds(count ?? 0); });
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count, error }: any) => { if (on && !error) setFeeds(count ?? 0); });
     return () => { on = false; };
-  }, [familyId]);
+  }, [familyId, active]);
 
   const birth = baby && baby.birth_date ? String(baby.birth_date).slice(0, 10) + 'T12:00:00' : null;
   const days = birth ? ageInDays(birth) : 0;
@@ -19,7 +20,7 @@ export default function Milestones({ t, familyId, baby }: any) {
   const next = FEED_MILESTONES.find((m) => m > total) ?? null;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 140 }}>
+    <ScrollView scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 140 }}>
       <Text style={[s.h1, { color: t.text }]}>Milestones</Text>
 
       <Card t={t}>

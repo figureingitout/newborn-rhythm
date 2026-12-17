@@ -5,14 +5,18 @@ import Schedule from './Schedule';
 import Visits from './Visits';
 import Patterns from './Patterns';
 import { F, tap } from '../lib/ui';
+import { Keep } from '../lib/keep';
 const TABS: [string, string, string][] = [['cal', 'Calendar', 'calendar'], ['pat', 'Feeding patterns', 'time'], ['doc', 'Doctor visits', 'medkit']];
 export default function ScheduleTab(p: any) {
   const [v, setV] = useState('cal');
   const t = p.t;
+  const show = p.active !== false;
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
-        {v === 'cal' ? <Schedule {...p} /> : v === 'pat' ? <Patterns t={p.t} familyId={p.familyId} feed={p.feed} setFeed={p.setFeed} /> : <Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} />}
+        <Keep active={v === 'cal'}><Schedule {...p} active={show && v === 'cal'} /></Keep>
+        <Keep active={v === 'pat'}><Patterns t={p.t} familyId={p.familyId} feed={p.feed} setFeed={p.setFeed} active={show && v === 'pat'} /></Keep>
+        <Keep active={v === 'doc'}><Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} active={show && v === 'doc'} /></Keep>
       </View>
       <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 16, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
         {TABS.map(([k, label, icon]) => {

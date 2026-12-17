@@ -1,22 +1,64 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Text, View } from 'react-native';
+import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from './supabase';
-import { Btn, Card, F, tap } from './ui';
+import { readPhotos, writePhotos } from './local';
+import { F, tap } from './ui';
 
-export function usePhoto(path?: string | null) {
-  const [uri, setUri] = useState<string | null>(null);
-  useEffect(() => {
-    let on = true;
-    if (!path) { setUri(null); return; }
-    supabase.storage.from('baby-photos').createSignedUrl(path, 3600).then(({ data }) => { if (on) setUri(data?.signedUrl ?? null); });
-    return () => { on = false; };
-  }, [path]);
-  return uri;
+// Private photos need a signed link. Using the same link again lets the phone show its saved copy
+// instead of downloading the photo every time. A link that stopped working is replaced by photoFailed.
+type Link = { url: string; exp: number };
+const links = new Map<string, Link>();
+const asking = new Map<string, Promise<string | null>>();
+const renewed = new Map<string, number>();
+const watchers = new Set<(path: string, url: string) => void>();
+let restoring: Promise<void> | null = null;
+const restore = () => (restoring ??= readPhotos().then((v) => { for (const [k, l] of v) if (!links.has(k)) links.set(k, l); }).catch(() => {}));
+export const forgetPhotos = () => { links.clear(); renewed.clear(); };
+
+function sign(path: string): Promise<string | null> {
+  let p = asking.get(path);
+  if (!p) {
+    p = Promise.resolve(supabase.storage.from('baby-photos').createSignedUrl(path, 3600)).then(({ data }) => {
+      if (!data?.signedUrl) return null;
+      links.delete(path);
+      links.set(path, { url: data.signedUrl, exp: Date.now() + 3600000 });
+      writePhotos([...links].slice(-60));
+      watchers.forEach((w) => w(path, data.signedUrl));
+      return data.signedUrl;
+    }).catch(() => null).finally(() => { asking.delete(path); });
+    asking.set(path, p);
+  }
+  return p;
 }
 
+export function photoFailed(uri?: string | null) {
+  for (const [path, l] of links) {
+    if (l.url !== uri || Date.now() - (renewed.get(path) ?? 0) < 30000) continue;
+    renewed.set(path, Date.now());
+    sign(path);
+  }
+}
+
+export function usePhoto(path?: string | null) {
+  const [got, setGot] = useState<{ path: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!path) return;
+    let on = true;
+    const watch = (p: string, url: string) => { if (on && p === path) setGot({ path, url }); };
+    watchers.add(watch);
+    restore().then(() => { if (!on) return; const l = links.get(path); if (l) watch(path, l.url); else sign(path); });
+    return () => { on = false; watchers.delete(watch); };
+  }, [path]);
+  if (!path) return null;
+  return got?.path === path ? got.url : links.get(path)?.url ?? null;
+}
+
+// For <Image>: prefer the copy already on the phone.
+export const photoSource = (uri: string) => ({ uri, cache: 'force-cache' as const });
+
 export function Avatar({ uri, size, t }: any) {
-  if (uri) return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: t.accent + '66' }} />;
+  if (uri) return <Image source={photoSource(uri)} onError={() => photoFailed(uri)} style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: t.accent + '66' }} />;
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.accent + '33', alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ fontSize: size * 0.48 }}>👶</Text>
@@ -57,13 +99,11 @@ export function PhotoControls({ t, familyId, baby, uri, onChange }: any) {
     onChange();
   };
   return (
-    <Card t={t} style={{ alignItems: 'center' }}>
-      <Avatar uri={uri} size={110} t={t} />
-      <Text style={{ color: t.sub, marginVertical: 10, textAlign: 'center' }}>Only your family can see this photo. It is stored privately.</Text>
-      <View style={{ width: '100%' }}>
-        <Btn t={t} label={busy ? 'Saving...' : uri ? 'Change photo' : 'Add a photo'} onPress={pick} />
-        {uri ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Remove photo" onPress={remove} /></View> : null}
-      </View>
-    </Card>
+    <View style={{ alignItems: 'center', marginTop: 10, marginBottom: 18 }}>
+      <Avatar uri={uri} size={120} t={t} />
+      <Pressable accessibilityRole="button" disabled={busy} hitSlop={8} onPress={pick}><Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16, marginTop: 10 }}>{busy ? 'Saving...' : uri ? 'Change photo' : 'Add a photo'}</Text></Pressable>
+      {uri && !busy ? <Pressable accessibilityRole="button" hitSlop={8} onPress={remove}><Text style={{ color: t.sub, fontFamily: F.bold, marginTop: 10 }}>Remove photo</Text></Pressable> : null}
+      <Text style={{ color: t.sub, marginTop: 8 }}>Only your family can see it.</Text>
+    </View>
   );
 }

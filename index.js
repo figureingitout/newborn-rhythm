@@ -3,6 +3,8 @@ import { Platform, Pressable, ScrollView, Share, Text, View } from 'react-native
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerRootComponent } from 'expo';
 
+let Splash = null;
+try { Splash = require('expo-splash-screen'); } catch (e) { Splash = null; }
 let Clipboard = null;
 try { Clipboard = require('expo-clipboard'); } catch (e) { Clipboard = null; }
 
@@ -33,6 +35,7 @@ const Btn = ({ label, onPress }) => (
 
 function Fail({ msg, onRetry }) {
   const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => { if (Splash) Splash.hideAsync().catch(() => {}); }, []); // never hide an error behind the splash
   const text = report(msg);
   const copy = async () => {
     try {

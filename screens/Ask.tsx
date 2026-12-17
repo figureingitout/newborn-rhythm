@@ -17,7 +17,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
   const [all, setAll] = useState(false);
   const [acts, setActs] = useState<any[]>([]);
   const [shops, setShops] = useState<any[]>([]);
-  useEffect(() => { supabase.from('tips').select('*').order('id').then(({ data }) => setTips(data ?? [])); }, []);
+  useEffect(() => { if (SHOW_TIPS) supabase.from('tips').select('*').order('id').then(({ data }) => setTips(data ?? [])); }, []);
 
   const doy = Math.floor((Date.now() - +new Date(new Date().getFullYear(), 0, 0)) / 86400000);
   const today = tips.length ? tips[doy % tips.length] : null;

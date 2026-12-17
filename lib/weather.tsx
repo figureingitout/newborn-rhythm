@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 
@@ -8,6 +8,9 @@ type Wx = { temp: number; feels: number; code: number; wind: number; hi: number;
 type Tip = { emoji: string; text: string; warn: boolean };
 
 const KEY = 'nr_weather_loc';
+const LAST = 'nr_weather_last';
+const SHOW_MS = 3 * 60 * 60 * 1000; // an older reading may show while a new one loads
+const keyFor = (l: Loc) => l.lat.toFixed(2) + ',' + l.lon.toFixed(2);
 const FRESH_MS = 15 * 60 * 1000;
 let cache: { key: string; wx: Wx } | null = null;
 
@@ -83,7 +86,7 @@ async function geocode(q: string): Promise<Loc | null> {
   return { mode: 'city', lat: pick.latitude, lon: pick.longitude, name: pick.name + (pick.admin1 ? ', ' + pick.admin1 : '') };
 }
 
-export function WeatherChip({ t, F }: { t: any; F: any }) {
+export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: boolean }) {
   const [loc, setLoc] = useState<Loc | null>(null);
   const [wx, setWx] = useState<Wx | null>(null);
   const [open, setOpen] = useState(false);
@@ -92,10 +95,10 @@ export function WeatherChip({ t, F }: { t: any; F: any }) {
   const [q, setQ] = useState('');
 
   const refresh = useCallback(async (l: Loc, force: boolean) => {
-    const key = l.lat.toFixed(2) + ',' + l.lon.toFixed(2);
+    const key = keyFor(l);
     if (!force && cache && cache.key === key && Date.now() - cache.wx.at < FRESH_MS) { setWx(cache.wx); return; }
     setBusy(true); setErr('');
-    try { const w = await fetchWx(l); cache = { key, wx: w }; setWx(w); }
+    try { const w = await fetchWx(l); cache = { key, wx: w }; setWx(w); AsyncStorage.setItem(LAST, JSON.stringify(cache)).catch(() => {}); }
     catch { setErr("Couldn't load the weather. Check your connection and try again."); }
     setBusy(false);
   }, []);
@@ -115,12 +118,19 @@ export function WeatherChip({ t, F }: { t: any; F: any }) {
             }
           } catch {}
         }
+        if (!cache) { try { const last = JSON.parse((await AsyncStorage.getItem(LAST)) ?? 'null'); if (last?.wx?.at) cache = last; } catch {} }
+        if (cache && cache.key === keyFor(l) && Date.now() - cache.wx.at < SHOW_MS) setWx(cache.wx);
         setLoc(l);
       } catch {}
     })();
   }, []);
 
-  useEffect(() => { if (loc) refresh(loc, false); }, [loc, refresh]);
+  useEffect(() => {
+    if (!loc || !active) return;
+    refresh(loc, false);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(loc, false); });
+    return () => sub.remove();
+  }, [loc, refresh, active]);
 
   const saveLoc = async (l: Loc) => {
     setWx(null); setLoc(l);
@@ -155,7 +165,7 @@ export function WeatherChip({ t, F }: { t: any; F: any }) {
 
   const removeLoc = async () => {
     setLoc(null); setWx(null); setErr('');
-    try { await AsyncStorage.removeItem(KEY); } catch {}
+    try { await AsyncStorage.removeItem(KEY); await AsyncStorage.removeItem(LAST); } catch {}
   };
 
   const openCard = () => {

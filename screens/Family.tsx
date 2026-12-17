@@ -1,13 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Modal, Text, View } from 'react-native';
-import { supabase } from '../lib/supabase';
+import { currentUserId, supabase } from '../lib/supabase';
 import { Btn, F, Input, tap } from '../lib/ui';
 
-const needsName = (n?: string | null) => !n || !n.trim() || n.trim().toLowerCase() === 'parent';
+export const needsName = (n?: string | null) => !n || !n.trim() || n.trim().toLowerCase() === 'parent';
 
-async function saveName(familyId: string, name: string) {
-  const { data: u } = await supabase.auth.getUser();
-  const uid = u.user?.id;
+export async function saveName(familyId: string, name: string) {
+  const uid = await currentUserId();
   if (!uid) throw new Error('Please sign in again.');
   const { data, error } = await supabase.from('family_members').update({ display_name: name }).eq('family_id', familyId).eq('user_id', uid).select('user_id');
   if (error) throw error;
@@ -21,8 +20,7 @@ export function NamePrompt({ t, familyId }: any) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const { data: u } = await supabase.auth.getUser();
-      const uid = u.user?.id;
+      const uid = await currentUserId();
       if (!uid) return;
       const { data } = await supabase.from('family_members').select('display_name').eq('family_id', familyId).eq('user_id', uid).limit(1);
       if (live && data && data[0] && needsName(data[0].display_name)) setShow(true);
@@ -50,37 +48,5 @@ export function NamePrompt({ t, familyId }: any) {
         </View>
       </View>
     </Modal>
-  );
-}
-
-export default function FamilyCard({ t, familyId }: any) {
-  const [rows, setRows] = useState<any[]>([]);
-  const [me, setMe] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const load = useCallback(async () => {
-    const { data: u } = await supabase.auth.getUser();
-    setMe(u.user?.id ?? null);
-    const { data } = await supabase.from('family_members').select('user_id,display_name,role,created_at').eq('family_id', familyId).order('created_at');
-    setRows(data ?? []);
-  }, [familyId]);
-  useEffect(() => { load().catch(() => {}); }, [load]);
-  const save = async () => {
-    const v = name.trim();
-    if (!v) return Alert.alert('Type your name first');
-    try { await saveName(familyId, v); tap(); setName(''); await load(); Alert.alert('Saved'); } catch (e: any) { Alert.alert('Could not save', e?.message ?? 'Try again.'); }
-  };
-  return (
-    <View style={{ backgroundColor: t.card, borderRadius: 20, padding: 16, marginBottom: 14 }}>
-      <Text style={{ color: t.sub, marginBottom: 10 }}>Everyone using your family code. Each person sets their own name.</Text>
-      {rows.map((r) => (
-        <View key={r.user_id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8 }}>
-          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>{needsName(r.display_name) ? 'Name not set yet' : r.display_name}{r.user_id === me ? ' (you)' : ''}</Text>
-          <Text style={{ color: t.sub }}>{r.role ?? 'parent'}</Text>
-        </View>
-      ))}
-      <Text style={{ color: t.sub, marginTop: 10, marginBottom: 6 }}>Your name</Text>
-      <Input t={t} placeholder="Type your name" value={name} onChangeText={setName} maxLength={30} />
-      <Btn t={t} soft label="Save my name" onPress={save} />
-    </View>
   );
 }
