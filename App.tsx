@@ -25,6 +25,9 @@ import FeedbackModal from './screens/FeedbackModal';
 import ReportsTab from './screens/ReportsTab';
 import TipCard from './screens/TipCard';
 import BabyProfile from './screens/BabyProfile';
+import AuthWithReset from './screens/AuthWithReset';
+import ChangePassword from './screens/ChangePassword';
+import Milestones from './screens/Milestones';
 import { currentAgeNote } from './lib/milestones';
 import { LogPhoto, LogThumb } from './lib/logPhoto';
 
@@ -191,6 +194,14 @@ function useFeedCfg() {
   return { cfg, update };
 }
 
+// Signs this phone out. Reminders are cancelled first so a signed-out phone stops getting feed alerts.
+// A global sign-out needs the network; if it fails (offline), this phone is still signed out locally.
+async function endSession() {
+  try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch {}
+  const { error } = await supabase.auth.signOut();
+  if (error) await supabase.auth.signOut({ scope: 'local' });
+}
+
 const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
 const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
 const clearFeedNotes = async () => {
@@ -233,12 +244,13 @@ async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: st
   } catch {}
 }
 
-const TAB_C: Record<string, string> = { Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
+const TAB_C: Record<string, string> = { Milestones: '#E5B54B', Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
 const TABS = [
   { k: 'Today', on: 'home', off: 'home-outline' },
   { k: 'Schedule', on: 'calendar', off: 'calendar-outline' },
   // Community tab is parked (hidden). To bring it back, add { k: 'Community', on: 'people', off: 'people-outline' } to this list.
   { k: 'Reports', on: 'bar-chart', off: 'bar-chart-outline' },
+  { k: 'Milestones', on: 'trophy', off: 'trophy-outline' },
   { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];
 
@@ -305,7 +317,7 @@ export default function App() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'SIGNED_OUT') setTab('Today'); });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -347,7 +359,7 @@ export default function App() {
   useEffect(() => { if (baby) scheduleFeed(feed, lastFeedAt, baby.name); }, [lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
 
   if (!ready || !(fontsLoaded || fontError)) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
-  if (!session) return <Auth t={t} />;
+  if (!session) return <AuthWithReset t={t}><Auth t={t} /></AuthWithReset>;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
   const openFeedback = () => setFbOpen(true);
 
@@ -359,6 +371,7 @@ export default function App() {
         {tab === 'Schedule' && <Schedule t={t} familyId={familyId} babyId={baby.id} sync={() => syncNotifications(familyId)} feed={feed} setFeed={setFeed} />}
         {tab === 'Community' && <Community t={t} />}
         {tab === 'Reports' && <ReportsTab t={t} familyId={familyId} />}
+        {tab === 'Milestones' && <Milestones t={t} familyId={familyId} baby={baby} />}
         {tab === 'Settings' && <Settings t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} />}
       </View>
       {fbMenu && (
@@ -1246,7 +1259,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return Alert.alert('Could not delete', error.message);
         try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
-        await supabase.auth.signOut({ scope: 'local' });
+        await endSession();
       } },
     ]) },
   ]);
@@ -1287,6 +1300,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
       </Card>
 
       <Text style={[s.h2, { color: t.text }]}>Family</Text>
+      <ChangePassword t={t} />
       <FamilyCard t={t} familyId={familyId} />
 
         {/* community-hidden */}
@@ -1358,8 +1372,9 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontFamily: F.bold }}>Get a free Gemini key ›</Text></Pressable>
       </Card>
 
-      <View style={{ height: 20 }} />
-      <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
+      <Text style={[s.h2, { color: t.text }]}>Account</Text>
+      <ChangePassword t={t} />
+      <Btn t={t} soft label="Sign out" onPress={() => Alert.alert('Sign out?', 'Feeding and schedule reminders stop on this phone until you sign in again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => { endSession(); } }])} />
       <View style={{ height: 10 }} />
       <Btn t={t} soft label="Delete my account" onPress={deleteAccount} />
       {PRIVACY_URL ? <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 14, fontFamily: F.bold }}>Privacy policy</Text></Pressable> : null}
