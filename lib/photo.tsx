@@ -69,6 +69,8 @@ export function Avatar({ uri, size, t }: any) {
 export function PhotoControls({ t, familyId, baby, uri, onChange }: any) {
   const [busy, setBusy] = useState(false);
   const pick = async () => {
+    if (busy) return;
+    let path: string | null = null;
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) return Alert.alert('Photos', 'Allow photo access in iPhone Settings > Newborn Rhythm, then try again.');
@@ -78,31 +80,43 @@ export function PhotoControls({ t, familyId, baby, uri, onChange }: any) {
       const bin = (globalThis as any).atob(res.assets[0].base64 as string);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const path = `${familyId}/baby-${Date.now()}.jpg`;
-      const up = await supabase.storage.from('baby-photos').upload(path, bytes, { contentType: 'image/jpeg' });
+      const newPath = `${familyId}/baby-${Date.now()}.jpg`;
+      const up = await supabase.storage.from('baby-photos').upload(newPath, bytes, { contentType: 'image/jpeg' });
       if (up.error) throw up.error;
+      path = newPath;
       const old = baby.photo_path;
-      const { error } = await supabase.from('babies').update({ photo_path: path }).eq('id', baby.id);
+      const { error } = await supabase.from('babies').update({ photo_path: newPath }).eq('id', baby.id);
       if (error) throw error;
+      path = null;
       if (old) await supabase.storage.from('baby-photos').remove([old]);
       tap(); onChange();
     } catch (e: any) {
+      // The upload worked but saving it to the baby failed: do not leave the new file behind.
+      if (path) supabase.storage.from('baby-photos').remove([path]).catch(() => {});
       Alert.alert('Could not save the photo', e?.message ?? 'Try again.');
     } finally {
       setBusy(false);
     }
   };
-  const remove = async () => {
-    if (!baby.photo_path) return;
-    await supabase.from('babies').update({ photo_path: null }).eq('id', baby.id);
-    await supabase.storage.from('baby-photos').remove([baby.photo_path]);
-    onChange();
+  const remove = () => {
+    const old = baby.photo_path;
+    if (!old || busy) return;
+    Alert.alert('Remove this photo?', 'It is deleted for everyone in your family.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: async () => {
+        setBusy(true);
+        const { error } = await supabase.from('babies').update({ photo_path: null }).eq('id', baby.id);
+        if (error) { setBusy(false); return Alert.alert('Could not remove the photo', error.message); }
+        await supabase.storage.from('baby-photos').remove([old]).catch(() => {});
+        setBusy(false); tap(); onChange();
+      } },
+    ]);
   };
   return (
     <View style={{ alignItems: 'center', marginTop: 10, marginBottom: 18 }}>
       <Avatar uri={uri} size={120} t={t} />
-      <Pressable accessibilityRole="button" disabled={busy} hitSlop={8} onPress={pick}><Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16, marginTop: 10 }}>{busy ? 'Saving...' : uri ? 'Change photo' : 'Add a photo'}</Text></Pressable>
-      {uri && !busy ? <Pressable accessibilityRole="button" hitSlop={8} onPress={remove}><Text style={{ color: t.sub, fontFamily: F.bold, marginTop: 10 }}>Remove photo</Text></Pressable> : null}
+      <Pressable accessibilityRole="button" disabled={busy} hitSlop={8} onPress={pick}><Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16, marginTop: 10 }}>{busy ? 'Saving...' : baby.photo_path ? 'Change photo' : 'Add a photo'}</Text></Pressable>
+      {baby.photo_path && !busy ? <Pressable accessibilityRole="button" hitSlop={8} onPress={remove}><Text style={{ color: t.sub, fontFamily: F.bold, marginTop: 10 }}>Remove photo</Text></Pressable> : null}
       <Text style={{ color: t.sub, marginTop: 8 }}>Only your family can see it.</Text>
     </View>
   );

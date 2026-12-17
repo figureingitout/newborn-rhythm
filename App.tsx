@@ -168,6 +168,14 @@ function useFeedCfg() {
   return { cfg, update, loaded };
 }
 
+// Signs this phone out. Reminders are cancelled first so a signed-out phone stops getting feed alerts.
+// A global sign-out needs the network; if it fails (offline), this phone is still signed out locally.
+async function endSession() {
+  try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch {}
+  const { error } = await supabase.auth.signOut();
+  if (error) await supabase.auth.signOut({ scope: 'local' });
+}
+
 const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
 const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
 const clearFeedNotes = async () => {
@@ -296,7 +304,7 @@ export default function App() {
   useEffect(() => {
     let live = true;
     const signedOut = () => { setUid(null); setFam(null); forgetPhotos(); clearLocal(); };
-    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { if (s) setUid(s.user.id); else if (e === 'SIGNED_OUT') signedOut(); });
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { if (s) setUid(s.user.id); else if (e === 'SIGNED_OUT') { signedOut(); setTab('Today'); } });
     (async () => {
       // Open with what we remember, then check the login. Without a connection we keep showing what we have.
       const boot = await readBoot();
@@ -1244,11 +1252,12 @@ const SettingsTab = memo(function SettingsTab(p: any) {
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return Alert.alert('Could not delete', error.message);
         try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
-        await supabase.auth.signOut({ scope: 'local' });
+        await endSession();
       } },
     ]) },
   ]);
-  return <Settings {...p} version={VERSION} links={{ support: SUPPORT_EMAIL, privacy: PRIVACY_URL, terms: TERMS_URL }} deleteAccount={deleteAccount} />;
+  const signOut = () => Alert.alert('Sign out?', 'Feeding and schedule reminders stop on this phone until you sign in again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => { endSession(); } }]);
+  return <Settings {...p} version={VERSION} links={{ support: SUPPORT_EMAIL, privacy: PRIVACY_URL, terms: TERMS_URL }} deleteAccount={deleteAccount} signOut={signOut} />;
 });
 
 const s = StyleSheet.create({

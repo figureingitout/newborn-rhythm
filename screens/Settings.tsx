@@ -221,11 +221,11 @@ function HelpPage({ t, version, links }: any) {
   );
 }
 
-function AccountPage({ t, deleteAccount }: any) {
+function AccountPage({ t, deleteAccount, signOut }: any) {
   return (
     <View>
       <ChangePassword t={t} />
-      <Group t={t}><Row t={t} label="Sign out" right={null} onPress={() => { tap(); supabase.auth.signOut(); }} /></Group>
+      <Group t={t}><Row t={t} label="Sign out" right={null} onPress={() => { tap(); signOut(); }} /></Group>
       <Group t={t} note="Asks you twice before anything is deleted."><Row t={t} label="Delete my account" color={t.dark ? '#FF8A8A' : '#B3363B'} onPress={deleteAccount} /></Group>
     </View>
   );
@@ -233,7 +233,7 @@ function AccountPage({ t, deleteAccount }: any) {
 
 const TITLES: Record<string, string> = { feed: 'Feeding reminder', family: 'Family', look: 'Look', ai: 'Ask AI', account: 'Account', help: 'Help and about' };
 
-export default function Settings({ active, t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs, version, links, deleteAccount }: any) {
+export default function Settings({ active, t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs, version, links, deleteAccount, signOut }: any) {
   const [page, setPage] = useState('');
   const [code, setCode] = useState('');
   const [members, setMembers] = useState<any[]>([]);
@@ -302,7 +302,7 @@ export default function Settings({ active, t, familyId, baby, photoUri, onChange
         </View>
       ) : null}
       {page === 'ai' ? <AiPage t={t} ai={ai} setAi={setAi} /> : null}
-      {page === 'account' ? <AccountPage t={t} deleteAccount={deleteAccount} /> : null}
+      {page === 'account' ? <AccountPage t={t} deleteAccount={deleteAccount} signOut={signOut} /> : null}
       {page === 'help' ? <HelpPage t={t} version={version} links={links} /> : null}
     </ScrollView>
   );
