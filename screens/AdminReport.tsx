@@ -58,6 +58,7 @@ export function asText(r: any, days: number) {
     '', 'Screens (views, people, time):', ...(r.screens ?? []).map((x: any) => `- ${screenName(x.screen)}: ${x.views}, ${x.users}, ${dur(n(x.seconds))}`),
     '', 'Top actions (count, people):', ...(r.actions ?? []).slice(0, 25).map((x: any) => `- ${actionName(x)}${x.screen ? ` [${screenName(x.screen)}]` : ''}: ${x.count}, ${x.users}`),
     '', 'Least used features:', ...featureUse(r).slice(0, 12).map((f) => `- ${f.label}: ${f.count}`),
+    '', 'Return visits (people):', ...(r.engagement ?? []).map((e: any) => `- ${e.band}: ${e.people}`),
     '', 'Logged in the app:', ...Object.entries(r.logged ?? {}).map(([k, v]) => `- ${k}: ${v}`),
     '', 'Errors:', ...((r.errors ?? []).length ? (r.errors ?? []).map((x: any) => `- ${x.message} [${x.screen ?? ''}] x${x.count}`) : ['- none']),
   ];
@@ -206,16 +207,12 @@ export default function AdminReport({ t }: any) {
             {logged.map(([k, v]) => <Bar key={k} t={t} label={k[0].toUpperCase() + k.slice(1)} value={v} max={maxLogged} right={String(v)} color="#F2B880" />)}
           </Box>
 
-          <Box t={t} title="People">
-            {(r.people ?? []).map((p: any, i: number) => (
-              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: t.text, fontFamily: F.bold }}>{p.name}</Text>
-                  <Text style={{ color: t.sub, fontSize: 12.5 }}>Last seen {ago(p.last)}{p.version ? ` · ${p.version}` : ''}</Text>
-                </View>
-                <Text style={{ color: t.sub, fontFamily: F.semi, fontSize: 13 }}>{n(p.sessions)} visits · {fmt(n(p.taps))} taps</Text>
-              </View>
-            ))}
+          <Box t={t} title="How often people come back" note="Counts only. The report never shows who anyone is.">
+            {(['1 visit', '2-5 visits', '6-20 visits', '21+ visits'] as const).map((band) => {
+              const v = n((r.engagement ?? []).find((e: any) => e.band === band)?.people);
+              const max = Math.max(1, ...(r.engagement ?? []).map((e: any) => n(e.people)));
+              return <Bar key={band} t={t} label={band} value={v} max={max} right={`${v} ppl`} color="#9DB4F0" />;
+            })}
           </Box>
 
           <Box t={t} title="App versions">

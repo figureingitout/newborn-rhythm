@@ -1,6 +1,7 @@
 -- Usage reporting for the app owner (0.9.37).
 -- app_events: one row per screen view, tap, log action, session start or error, sent by lib/analytics.ts.
 -- Anyone signed in can add their own rows. Nobody can read them directly; only admin_usage() returns totals, and only to admins.
+-- Reports never show who did what: no names, emails or per-person rows. user_id is kept only to count distinct people and to delete rows with the account.
 
 create table if not exists public.app_events (
   id bigint generated always as identity primary key,
@@ -88,16 +89,11 @@ begin
     'errors', coalesce((select jsonb_agg(x order by (x->>'count')::int desc) from (
       select jsonb_build_object('message', target, 'screen', screen, 'count', count(*), 'users', count(distinct user_id), 'last', max(created_at)) x
       from ev where name = 'error' group by target, screen limit 30) y), '[]'),
-    'people', coalesce((select jsonb_agg(x order by x->>'last' desc nulls last) from (
-      select jsonb_build_object(
-        'name', coalesce((select fm.display_name from public.family_members fm where fm.user_id = u.id limit 1), 'No name'),
-        'joined', u.created_at,
-        'last', (select max(created_at) from ev where ev.user_id = u.id),
-        'sessions', (select count(*) from sess where sess.user_id = u.id),
-        'taps', (select count(*) from ev where ev.user_id = u.id and ev.name = 'tap'),
-        'version', (select ev.app_version from ev where ev.user_id = u.id order by ev.created_at desc limit 1)) x
-      from auth.users u
-      where include_admins or not exists (select 1 from public.app_admins a where a.user_id = u.id)) y), '[]'),
+    -- No names or accounts: only how many people fall in each band of visits.
+    'engagement', coalesce((select jsonb_agg(x order by x->>'band') from (
+      select jsonb_build_object('band', band, 'people', count(*)) x from (
+        select case when c = 1 then '1 visit' when c <= 5 then '2-5 visits' when c <= 20 then '6-20 visits' else '21+ visits' end as band
+        from (select user_id, count(*) c from sess group by user_id) per) b group by band) y), '[]'),
     'logged', jsonb_build_object(
       'feedings', (select count(*) from public.feedings f where f.created_at >= since),
       'diapers', (select count(*) from public.diapers f where f.created_at >= since),

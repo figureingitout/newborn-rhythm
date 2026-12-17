@@ -10,7 +10,7 @@ Newborn Rhythm is a baby tracking app for parents. This page explains what infor
 - What you log: feedings, bottles, pumping, sleep, diapers, supplies, appointments and schedule items.
 - The names people in your family choose for themselves.
 - If you use the Community: your optional username, your posts, and the reports and blocks you make.
-- How the app is used: which screens you open and for how long, which buttons you tap, when you add or change a log (the kind only, never the amount, notes or photos), the app version, and error messages. This is tied to your account and used only by the app's developer to see which features help and which need work. It is never shared or sold.
+- How the app is used: which screens you open and for how long, which buttons you tap, when you add or change a log (the kind only, never the amount, notes or photos), the app version, and error messages. It is linked to your account only so it can be deleted with it. The developer sees totals only, never who did what, and uses them to see which features help and which need work. It is never shared or sold.
 
 ## Location
 If you turn on the weather feature, the app uses your approximate location, or the city or ZIP code you type, to ask Open-Meteo for the weather. We do not store your location.
