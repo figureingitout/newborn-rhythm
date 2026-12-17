@@ -13,6 +13,8 @@ import { currentUserId, hasSession, supabase } from './lib/supabase';
 import { forgetPhotos, usePhoto, Avatar } from './lib/photo';
 import { clearLocal, readBoot, writeBoot } from './lib/local';
 import { toRow, useLogs, Draft, Kind } from './lib/logs';
+import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, lookFor, pickKid } from './lib/kids';
+import { KidBar, Motif } from './lib/kidsUI';
 import { Keep, useTick } from './lib/keep';
 import { WeatherChip } from './lib/weather';
 import { DateField, TimeField } from './lib/pickers';
@@ -176,54 +178,61 @@ async function endSession() {
   if (error) await supabase.auth.signOut({ scope: 'local' });
 }
 
-const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
-const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
-const clearFeedNotes = async () => {
-  for (const id of ['next-feed', 'next-feed-prep', 'next-feed-snooze', ...REPEAT_IDS]) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} }
-};
+// Feed reminders: one set per child. The first child keeps the ids older versions used.
+const scheduledIds = async () => { try { return (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier); } catch { return [] as string[]; } };
+const cancelIds = async (ids: string[]) => { for (const id of ids) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
+const clearRepeats = async () => cancelIds([...new Set([...feedIds(0).repeats, ...(await scheduledIds()).filter(isRepeatId)])]);
+const clearFeedNotes = async () => cancelIds([...new Set([feedIds(0).main, feedIds(0).prep, feedIds(0).snooze, ...feedIds(0).repeats, ...(await scheduledIds()).filter(isFeedId)])]);
 const dateTrigger = (d: Date): any => ({ type: Notifications.SchedulableTriggerInputTypes.DATE, date: d });
 
-async function scheduleFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
+type FeedKid = { name: string; lastStart: string | null };
+async function scheduleOne(cfg: FeedCfg, kid: FeedKid, i: number) {
+  if (!kid.lastStart) return;
+  const ids = feedIds(i), babyName = kid.name, data = { name: babyName, i };
+  const hours = hoursFor(cfg, new Date(kid.lastStart));
+  const when = new Date(+new Date(kid.lastStart) + hours * 3600000);
+  if (+when <= Date.now()) return;
+  if (cfg.lead > 0) {
+    const prep = new Date(+when - cfg.lead * 60000);
+    if (+prep > Date.now()) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: ids.prep,
+        content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.`, sound: 'default', data },
+        trigger: dateTrigger(prep),
+      });
+    }
+  }
+  await Notifications.scheduleNotificationAsync({
+    identifier: ids.main,
+    content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default', data } as any,
+    trigger: dateTrigger(when),
+  });
+  if (cfg.alarm) {
+    for (let r = 0; r < ids.repeats.length; r++) {
+      await Notifications.scheduleNotificationAsync({
+        identifier: ids.repeats[r],
+        content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default', data } as any,
+        trigger: dateTrigger(new Date(+when + (r + 1) * 2 * 60000)),
+      });
+    }
+  }
+}
+
+async function scheduleFeed(cfg: FeedCfg, kids: FeedKid[]) {
   try {
     await clearFeedNotes();
-    if (!cfg.on || !lastStart) return;
-    const hours = hoursFor(cfg, new Date(lastStart));
-    const when = new Date(+new Date(lastStart) + hours * 3600000);
-    if (+when <= Date.now()) return;
+    if (!cfg.on || !kids.some((k) => k.lastStart)) return;
     if (!(await ensurePermission())) return;
-    if (cfg.lead > 0) {
-      const prep = new Date(+when - cfg.lead * 60000);
-      if (+prep > Date.now()) {
-        await Notifications.scheduleNotificationAsync({
-          identifier: 'next-feed-prep',
-          content: { title: 'Heads up', body: `${babyName}'s next feed is in about ${cfg.lead} minutes. Time to get ready.`, sound: 'default' },
-          trigger: dateTrigger(prep),
-        });
-      }
-    }
-    await Notifications.scheduleNotificationAsync({
-      identifier: 'next-feed',
-      content: { title: 'Feeding time', body: `${babyName} is due for a feed (${hours}h since the last one started).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
-      trigger: dateTrigger(when),
-    });
-    if (cfg.alarm) {
-      for (let i = 0; i < REPEAT_IDS.length; i++) {
-        await Notifications.scheduleNotificationAsync({
-          identifier: REPEAT_IDS[i],
-          content: { title: 'Feeding time', body: `${babyName} is still due for a feed. Open the app to stop these reminders.`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
-          trigger: dateTrigger(new Date(+when + (i + 1) * 2 * 60000)),
-        });
-      }
-    }
+    for (let i = 0; i < kids.length; i++) await scheduleOne(cfg, kids[i], i);
   } catch {}
 }
 
 // One at a time, and only the newest request counts, so two runs cannot mix up the reminders.
 let feedJob: Promise<void> = Promise.resolve();
 let feedTurn = 0;
-function queueFeed(cfg: FeedCfg, lastStart: string | null, babyName: string) {
+function queueFeed(cfg: FeedCfg, kids: FeedKid[]) {
   const turn = ++feedTurn;
-  feedJob = feedJob.then(() => (turn === feedTurn ? scheduleFeed(cfg, lastStart, babyName) : undefined));
+  feedJob = feedJob.then(() => (turn === feedTurn ? scheduleFeed(cfg, kids) : undefined));
 }
 
 const TAB_C: Record<string, string> = { Milestones: '#E5B54B', Schedule: '#5B9BE8', Reports: '#9B7FE0', Settings: '#E5A06B' };
@@ -238,16 +247,21 @@ const TABS = [
 
 export default function App() {
   const { prefs, setPrefs, loaded: prefsLoaded } = usePrefs();
-  const t = useTheme(prefs.mode, prefs.appearance);
-  
   const [fontsLoaded, fontError] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold });
   const [uid, setUid] = useState<string | null>(null);
   const uidRef = useRef(uid); uidRef.current = uid;
   const [ready, setReady] = useState(false);
-  const [fam, setFam] = useState<{ uid: string; familyId: string | null; baby: any } | null>(null);
+  const [fam, setFam] = useState<{ uid: string; familyId: string | null; babies: any[] } | null>(null);
   const known = !!fam && fam.uid === uid; // we know which family this login belongs to
   const familyId = known ? fam.familyId : null;
-  const baby = known ? fam.baby : null;
+  const kids: any[] = known ? fam.babies : NO_KIDS;
+  const many = kids.length > 1;
+  // Which child this phone is showing. Each phone keeps its own pick.
+  const [kidId, setKidId] = useState<string | null>(null);
+  useEffect(() => { AsyncStorage.getItem('kid_id').then((v) => { if (v) setKidId(v); }).catch(() => {}); }, []);
+  const setKid = useCallback((id: string) => { setKidId(id); AsyncStorage.setItem('kid_id', id).catch(() => {}); }, []);
+  const baby = pickKid(kids, kidId);
+  const t = useTheme(lookFor(baby, prefs.mode === 'boy' ? 'boy' : 'girl'), prefs.appearance);
   const [tab, setTab] = useState('Today');
   const [fbOpen, setFbOpen] = useState(false);
   const [fbMenu, setFbMenu] = useState(false);
@@ -292,9 +306,12 @@ export default function App() {
     onPanResponderTerminate: () => { clearTimeout(dg.timer); if (dg.on) pinFab(); },
   })).current;
   const { cfg: feed, update: setFeed, loaded: feedLoaded } = useFeedCfg();
-  const logs = useLogs(familyId && baby ? familyId : null);
+  const allLogs = useLogs(familyId && baby ? familyId : null);
+  const kidEntries = useMemo(() => forKid(allLogs.entries, baby?.id, many), [allLogs.entries, baby?.id, many]);
+  const logs = useMemo(() => (kidEntries === allLogs.entries ? allLogs : { ...allLogs, entries: kidEntries }), [allLogs, kidEntries]);
   const { entries, load } = logs;
-  const lastFeedAt = entries.find((e) => FEEDS.includes(e.kind))?.at ?? null;
+  const feedKids = kids.map((k) => ({ name: k.name, lastStart: kidLastFeed(allLogs.entries, k.id, many, FEEDS) }));
+  const feedKey = JSON.stringify(feedKids);
   const photoUri = usePhoto(baby?.photo_path);
   const feedRef = useRef(feed);
   feedRef.current = feed;
@@ -309,7 +326,7 @@ export default function App() {
       // Open with what we remember, then check the login. Without a connection we keep showing what we have.
       const boot = await readBoot();
       if (!live) return;
-      if (boot) { setUid(boot.uid); setFam({ uid: boot.uid, familyId: boot.familyId, baby: boot.baby }); setReady(true); }
+      if (boot) { setUid(boot.uid); setFam({ uid: boot.uid, familyId: boot.familyId, babies: boot.babies?.length ? boot.babies : [boot.baby] }); setReady(true); }
       const { data, error } = await supabase.auth.getSession();
       if (!live) return;
       if (data.session) setUid(data.session.user.id); else if (!error || !boot) signedOut();
@@ -328,10 +345,13 @@ export default function App() {
       try {
         await clearRepeats();
         const m = feedRef.current.snooze || 10;
-        await Notifications.cancelScheduledNotificationAsync('next-feed-snooze');
+        const d: any = r.notification.request.content.data ?? {};
+        const who = typeof d.name === 'string' ? d.name : nameRef.current;
+        const sid = feedIds(typeof d.i === 'number' ? d.i : 0).snooze;
+        await Notifications.cancelScheduledNotificationAsync(sid);
         await Notifications.scheduleNotificationAsync({
-          identifier: 'next-feed-snooze',
-          content: { title: 'Feeding time', body: `${nameRef.current} is still due for a feed (snoozed ${m} min).`, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
+          identifier: sid,
+          content: { title: 'Feeding time', body: `${who} is still due for a feed (snoozed ${m} min).`, data: d, categoryIdentifier: 'feed', interruptionLevel: 'timeSensitive', sound: 'default' } as any,
           trigger: dateTrigger(new Date(Date.now() + m * 60000)),
         });
       } catch {}
@@ -345,20 +365,20 @@ export default function App() {
     if (!uid || !(await hasSession())) return;
     const { data: m, error } = await supabase.from('family_members').select('family_id').limit(1);
     const fid: string | null = m?.[0]?.family_id ?? null;
-    const b = fid ? await supabase.from('babies').select('id,name,birth_date,photo_path').eq('family_id', fid).limit(1) : null;
+    const b = fid ? await supabase.from('babies').select('id,name,birth_date,photo_path,sex,created_at').eq('family_id', fid).order('created_at').order('id') : null;
     if (uidRef.current !== uid) return;
     if (error || b?.error) {
       if (!famRef.current) { hideSplash(); Alert.alert('Could not connect', 'Check your connection and try again.', [{ text: 'Try again', onPress: () => { loadFamily(); } }]); }
       return;
     }
-    const next = { uid, familyId: fid, baby: b?.data?.[0] ?? null };
+    const next = { uid, familyId: fid, babies: b?.data ?? [] };
     setFam((p) => (JSON.stringify(p) === JSON.stringify(next) ? p : next));
-    if (fid && next.baby) writeBoot({ uid, familyId: fid, baby: next.baby });
+    if (fid && next.babies.length) writeBoot({ uid, familyId: fid, baby: next.babies[0], babies: next.babies });
   }, [uid]);
   const famRef = useRef(known); famRef.current = known;
   useEffect(() => { loadFamily(); }, [loadFamily]);
   useEffect(() => { if (familyId && baby) syncNotifications(familyId); }, [familyId, baby?.id]);
-  useEffect(() => { if (baby && logs.ready && feedLoaded) queueFeed(feed, lastFeedAt, baby.name); }, [logs.ready, feedLoaded, lastFeedAt, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks), baby?.name]);
+  useEffect(() => { if (baby && allLogs.ready && feedLoaded) queueFeed(feed, feedKids); }, [allLogs.ready, feedLoaded, feedKey, feed.on, feed.hours, feed.lead, feed.alarm, feed.smart, JSON.stringify(feed.blocks)]);
   const sync = useCallback(() => { if (familyId) syncNotifications(familyId); }, [familyId]);
 
   const booted = ready && prefsLoaded && (fontsLoaded || !!fontError) && (!uid || known);
@@ -372,14 +392,15 @@ export default function App() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+      {tab !== 'Settings' ? <KidBar t={t} kids={kids} kidId={baby.id} setKid={setKid} /> : null}
       <View style={{ flex: 1 }}>
         {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
-        <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} t={t} familyId={familyId} baby={baby} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
+        <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
         <Keep active={tab === 'Schedule'}><ScheduleMemo active={tab === 'Schedule'} t={t} familyId={familyId} babyId={baby.id} sync={sync} feed={feed} setFeed={setFeed} /></Keep>
         {tab === 'Community' && <Community t={t} />}
-        <Keep active={tab === 'Reports'}><ReportsMemo active={tab === 'Reports'} t={t} familyId={familyId} /></Keep>
+        <Keep active={tab === 'Reports'}><ReportsMemo active={tab === 'Reports'} t={t} familyId={familyId} babyId={baby.id} /></Keep>
         <Keep active={tab === 'Milestones'}><MilestonesMemo active={tab === 'Milestones'} t={t} familyId={familyId} baby={baby} /></Keep>
-        <Keep active={tab === 'Settings'}><SettingsTab active={tab === 'Settings'} t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} /></Keep>
+        <Keep active={tab === 'Settings'}><SettingsTab active={tab === 'Settings'} t={t} familyId={familyId} baby={baby} kids={kids} setKid={setKid} photoUri={photoUri} onChange={loadFamily} feed={feed} setFeed={setFeed} prefs={prefs} setPrefs={setPrefs} /></Keep>
       </View>
       {fbMenu && (
         <Animated.View style={{ position: 'absolute', bottom: fabY, left: 14, right: 68, height: 46, transform: [{ translateY: drag.y }], borderRadius: 23, flexDirection: 'row', backgroundColor: t.card, borderWidth: 1, borderColor: t.line, padding: 3, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } }}>
@@ -413,6 +434,7 @@ export default function App() {
   );
 }
 
+const NO_KIDS: any[] = [];
 const ScheduleMemo = memo(Schedule);
 const ReportsMemo = memo(ReportsTab);
 const MilestonesMemo = memo(Milestones);
@@ -659,7 +681,7 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   );
 }
 
-function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveRaw, onDelete }: { familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
+function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveFor, onDelete, kids = [], kidId }: { kids?: any[]; kidId?: string; familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>(draft.kind);
   const [at, setAt] = useState(() => new Date(draft.at));
   const [dur, setDur] = useState(() => (draft.end ? String(mins(draft.at, draft.end)) : ''));
@@ -675,6 +697,9 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveR
   const [addPee, setAddPee] = useState(false);
   const [addPoop, setAddPoop] = useState(false);
   const [both, setBoth] = useState(false);
+  // Who the entry is for. With more than one child, "Both" (or "All") saves one entry for each.
+  const [whom, setWhom] = useState<string[]>(kidId ? [kidId] : []);
+  const onSaveRaw = (d: Draft, old?: string | null) => onSaveFor({ ...d, for: whom }, old);
   useEffect(() => { logTime('open ' + (draft.id ? 'edit ' : 'new ') + draft.kind + ' saved=' + draft.at); }, []);
   // Cancel and Save ride on top of the keyboard, and the box being typed in stays above them.
   const [kb, setKb] = useState(0);
@@ -741,6 +766,19 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveR
             <Text style={{ color: t.ink, fontFamily: F.semi, opacity: 0.8 }}>{at.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {clock(at.toISOString())}</Text>{both && !editing ? <Text style={{ color: t.ink, fontFamily: F.bold, marginTop: 2 }}>Saves 2 entries: 1 pee + 1 poop</Text> : null}
           </View>
         </View>
+
+        {kids.length > 1 && !editing && kind !== 'pump' ? (
+          <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', backgroundColor: t.card, borderRadius: 16, padding: 4, marginBottom: 12 }}>
+            {[...kids.map((k: any) => ({ key: k.id, label: k.name, ids: [k.id] })), { key: 'all', label: kids.length === 2 ? 'Both' : 'All', ids: kids.map((k: any) => k.id) }].map((o) => {
+              const on = whom.length === o.ids.length && o.ids.every((id) => whom.includes(id));
+              return (
+                <Pressable key={o.key} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => { tap(); setWhom(o.ids); }} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: on ? t.accent : 'transparent' }}>
+                  <Text numberOfLines={1} style={{ color: on ? '#fff' : t.text, fontFamily: F.bold, fontSize: 15 }}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         {draft.diaper && !editing && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
@@ -882,7 +920,7 @@ const EntryRow = memo(function EntryRow({ e, t, unit, when, onOpen, onRemove }: 
 });
 
 const TodayTab = memo(Today);
-function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs, setPrefs, onChange }: any) {
+function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, feed, prefs, setPrefs, onChange }: any) {
   const { entries, load: reload, write, pending }: ReturnType<typeof useLogs> = logs;
   useTick(showing);
   const [modal, setModal] = useState<Draft | null>(null);
@@ -896,6 +934,9 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
   const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
   const base = { family_id: familyId, baby_id: baby.id };
+  const baseFor = (id?: string | null) => ({ family_id: familyId, baby_id: id || baby.id });
+  // Banners for the first child keep the keys older versions saved, so dismissed ones stay dismissed.
+  const mk = kids.length > 1 && kids[0]?.id !== baby.id ? `${baby.id}:` : '';
   const [openTotal, setOpenTotal] = useState<string | null>(null);
   const active: Draft[] = entries.filter(isActive);
   const dayStart = Date.now() - 86400000;
@@ -919,18 +960,18 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
   const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
 
   const marks: { key: string; emoji: string; text: string }[] = [];
-  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays >= d && ageDays <= d + 2) marks.push({ key: `age${d}`, emoji: '🎂', text: d === 7 ? 'One week old!' : `${d} days old!` }); });
+  if (ageDays != null) [7, 14, 30, 60, 90, 180, 365].forEach((d) => { if (ageDays >= d && ageDays <= d + 2) marks.push({ key: `${mk}age${d}`, emoji: '🎂', text: d === 7 ? 'One week old!' : `${d} days old!` }); });
   const reached = [100, 150, 250, 400, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000].filter((m) => totalFeeds >= m).pop();
-  if (reached) marks.push({ key: `feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
+  if (reached) marks.push({ key: `${mk}feeds${reached}`, emoji: '🍼', text: `${reached} feeds logged. You're doing great!` });
 
   const feedCount = entries.filter((e) => FEEDS.includes(e.kind)).length;
   const counted = useRef('');
   useEffect(() => {
-    const now = familyId + feedCount;
+    const now = familyId + baby.id + feedCount;
     if (pending || counted.current === now) return; // wait until it is saved, and only ask when the number of feeds changed
     counted.current = now;
-    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count, error }) => { if (error) counted.current = ''; else setTotalFeeds(count ?? 0); });
-  }, [familyId, feedCount, pending]);
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).eq('baby_id', baby.id).then(({ count, error }) => { if (error) counted.current = ''; else setTotalFeeds(count ?? 0); });
+  }, [familyId, baby.id, feedCount, pending]);
   useEffect(() => {
     if (!marks.length) return;
     AsyncStorage.getItem('seen_ms').then((v) => {
@@ -974,7 +1015,13 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
   };
   const onSave = (d: Draft, oldPhoto?: string | null) => {
     if (!d.id && META[d.kind].timed && !d.end) endGroup(d.kind, new Date().toISOString());
-    const r = toRow(d.kind, base, d.at, d.end, d.oz, d);
+    if (!d.id && d.for && d.for.length > 1) {
+      // One entry for each child, saved the same way as a single one.
+      d.for.forEach((id) => write({ type: 'insert', ...toRow(d.kind, baseFor(id), d.at, d.end, d.oz, d) }));
+      setModal(null);
+      return;
+    }
+    const r = toRow(d.kind, baseFor(d.id ? d.babyId : d.for?.[0]), d.at, d.end, d.oz, d);
     const saved = d.id ? write({ type: 'update', id: d.id, ...r }) : write({ type: 'insert', ...r });
     if (oldPhoto) saved.then((ok) => { if (ok) return supabase.storage.from('baby-photos').remove([oldPhoto]); }).catch(() => {}); // photo-clean
     setModal(null);
@@ -987,7 +1034,7 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
   const onRemove = useCallback((d: Draft) => removeRef.current(d), []);
   const doUndo = () => {
     if (!undo) return;
-    write({ type: 'insert', ...toRow(undo.kind, base, undo.at, undo.end, undo.oz, undo) });
+    write({ type: 'insert', ...toRow(undo.kind, baseFor(undo.babyId), undo.at, undo.end, undo.oz, undo) });
     setUndo(null);
   };
   const track = t.dark ? '#ffffff22' : '#00000012';
@@ -996,8 +1043,9 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
     <View style={{ flex: 1 }}>
       <LinearGradient colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 340 }} />
       <ScrollView scrollsToTop={showing} contentContainerStyle={{ padding: 16, paddingBottom: 150 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reload(); setRefreshing(false); }} />}>
+        <Motif t={t} sex={t.mode} />
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} /></View>
+          <View style={{ marginRight: 12 }}><Avatar uri={photoUri} size={60} t={t} sex={t.mode} /></View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: t.sub, fontFamily: F.semi }}>{hr >= 6 && hr < 18 ? '☀️' : '🌙'} {greet}</Text>
             <Pressable onPress={() => { tap(); setProfile(true); }} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}><Text style={[s.h1, { color: t.text, marginBottom: 0 }]}>{baby.name}</Text><Ionicons name="chevron-forward" size={22} color={t.accent} style={{ marginLeft: 4 }} /></Pressable>
@@ -1007,7 +1055,7 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
         </View>
 
         {marks.filter((m) => !gone.includes(m.key)).map((m) => {
-          const note = m.key.startsWith('age') && baby.birth_date ? currentAgeNote(baby.birth_date + 'T12:00:00')?.body : null;
+          const note = m.key.slice(mk.length).startsWith('age') && baby.birth_date ? currentAgeNote(baby.birth_date + 'T12:00:00')?.body : null;
           return (
             <Card key={m.key} t={t} style={{ backgroundColor: t.accent + '22', flexDirection: 'row', alignItems: 'center' }}>
               <Text style={{ fontSize: 30, marginRight: 12 }}>{m.emoji}</Text>
@@ -1119,7 +1167,7 @@ function Today({ active: showing, t, familyId, baby, photoUri, logs, feed, prefs
             </ScrollView>
           </Modal>
         )}
-        {modal && <EntryModal key={(modal.id ?? 'new') + modal.at + modal.kind} familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} />}
+        {modal && <EntryModal key={(modal.id ?? 'new') + modal.at + modal.kind} familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} kids={kids} kidId={baby.id} />}
       </ScrollView>
       {undo && (
         <View style={{ position: 'absolute', left: 16, right: 70, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

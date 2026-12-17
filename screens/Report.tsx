@@ -49,7 +49,7 @@ function Loading({ t }: any) {
   );
 }
 
-export default function Report({ t, familyId, active = true }: any) {
+export default function Report({ t, familyId, babyId, active = true }: any) {
   const [mode, setMode] = useState<Mode>('week');
   const [anchor, setAnchor] = useState(new Date());
   const seen = useRef(new Map<string, any>()).current; // periods already loaded show right away
@@ -57,15 +57,15 @@ export default function Report({ t, familyId, active = true }: any) {
   const [failed, setFailed] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const { start, end } = rangeFor(mode, anchor);
-  const key = [familyId, +start, +end].join('|');
+  const key = [familyId, babyId, +start, +end].join('|');
   const rows = got?.key === key ? got.rows : seen.get(key) ?? null;
 
   const load = useCallback(async () => {
     const a = start.toISOString(), b = end.toISOString();
     const [f, d, z, p] = await Promise.all([
-      supabase.from('feedings').select('kind,side,amount_oz,started_at').eq('family_id', familyId).gte('started_at', a).lt('started_at', b),
-      supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).gte('logged_at', a).lt('logged_at', b),
-      supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).lt('started_at', b).gte('started_at', new Date(+start - 86400000).toISOString()),
+      supabase.from('feedings').select('kind,side,amount_oz,started_at').eq('family_id', familyId).eq('baby_id', babyId).gte('started_at', a).lt('started_at', b),
+      supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).eq('baby_id', babyId).gte('logged_at', a).lt('logged_at', b),
+      supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).eq('baby_id', babyId).lt('started_at', b).gte('started_at', new Date(+start - 86400000).toISOString()),
       supabase.from('pumpings').select('amount_oz,started_at').eq('family_id', familyId).gte('started_at', a).lt('started_at', b),
     ]);
     if (f.error || d.error || z.error || p.error) { setFailed(key); return; }

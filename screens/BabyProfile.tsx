@@ -32,7 +32,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const load = useCallback(async () => {
     const [m, v, b] = await Promise.all([
       supabase.from('baby_measurements').select('*').eq('baby_id', baby.id).order('measured_on', { ascending: false }),
-      supabase.from('doctor_visits').select('id,visited_at,weight_oz,length_in,head_in').eq('family_id', familyId).order('visited_at', { ascending: false }),
+      supabase.from('doctor_visits').select('id,visited_at,weight_oz,length_in,head_in').eq('family_id', familyId).or(`baby_id.eq.${baby.id},baby_id.is.null`).order('visited_at', { ascending: false }),
       supabase.from('babies').select('*').eq('id', baby.id).limit(1),
     ]);
     setMeas(m.data ?? []);

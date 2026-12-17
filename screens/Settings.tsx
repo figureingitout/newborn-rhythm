@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import { CHANGELOG } from '../lib/changelog';
 import { enable, normalize, valid } from '../lib/feedingIntervals';
-import { Avatar, PhotoControls } from '../lib/photo';
+import { Avatar, PhotoControls, usePhoto } from '../lib/photo';
 import { DateField } from '../lib/pickers';
 import { currentUserId, supabase } from '../lib/supabase';
 import { Btn, F, Input, KB, tap } from '../lib/ui';
@@ -102,8 +102,20 @@ function FeedPage({ t, feed, setFeed }: any) {
 const asDate = (v?: string | null) => (v ? new Date(v + 'T12:00:00') : null);
 const asIso = (d: Date | null) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null);
 
-function BabyPage({ t, familyId, baby, photoUri, onChange }: any) {
+const SEXES = [['girl', 'Girl'], ['boy', 'Boy']];
+
+function BabyPage({ t, familyId, baby, phoneLook, onChange }: any) {
+  const photoUri = usePhoto(baby.photo_path);
   const [name, setName] = useState(baby.name);
+  const [sex, setSex] = useState<string | null>(baby.sex ?? null);
+  useEffect(() => { setSex(baby.sex ?? null); }, [baby.id, baby.sex]);
+  const saveSex = async (v: string) => {
+    if (v === baby.sex) return;
+    setSex(v);
+    const { error } = await supabase.from('babies').update({ sex: v }).eq('id', baby.id);
+    if (error) { setSex(baby.sex ?? null); return Alert.alert('Could not save', error.message); }
+    onChange();
+  };
   const [birth, setBirth] = useState<Date | null>(asDate(baby.birth_date));
   const [busy, setBusy] = useState(false);
   useEffect(() => { setName(baby.name); setBirth(asDate(baby.birth_date)); }, [baby.id, baby.name, baby.birth_date]);
@@ -127,8 +139,63 @@ function BabyPage({ t, familyId, baby, photoUri, onChange }: any) {
           {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable hitSlop={10} onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
         </View>
       </Group>
+      <Group t={t} note="Sets the colors and small touches you see while this child is picked, on every phone in your family.">
+        <View style={{ paddingVertical: 12 }}><Seg t={t} items={SEXES} value={sex ?? phoneLook} onChange={saveSex} /></View>
+      </Group>
       {changed ? <Btn t={t} label={busy ? 'Saving...' : 'Save changes'} onPress={busy ? undefined : save} /> : null}
     </View>
+  );
+}
+
+function AddKidPage({ t, familyId, count, onAdded }: any) {
+  const [name, setName] = useState('');
+  const [birth, setBirth] = useState<Date | null>(new Date());
+  const [sex, setSex] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    const n = name.trim();
+    if (!n) return Alert.alert('Type a name first');
+    setBusy(true);
+    const { data, error } = await supabase.from('babies').insert({ family_id: familyId, name: n, birth_date: asIso(birth), sex }).select('id').single();
+    setBusy(false);
+    if (error) return Alert.alert('Could not add', error.message);
+    tap(); onAdded(data.id);
+  };
+  // Older versions of the app only know one child and would mix both children's logs.
+  const confirm = () => (count === 1
+    ? Alert.alert('Update every phone first', 'Make sure everyone in your family has the newest version of the app before adding a second child. Older versions would mix both children\'s logs together.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Add child', onPress: add }])
+    : add());
+  return (
+    <View>
+      <Group t={t}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
+          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Name</Text>
+          <TextInput accessibilityLabel="Child's name" value={name} onChangeText={setName} placeholder="First name" placeholderTextColor={t.sub} returnKeyType="done" maxLength={40} autoFocus style={{ flex: 1, textAlign: 'right', color: t.text, fontFamily: F.semi, fontSize: 16, paddingVertical: 14, marginLeft: 12 }} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 }}>
+          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Birth date</Text>
+          {birth ? <DateField t={t} value={birth} onChange={setBirth} max={new Date()} /> : <Pressable hitSlop={10} onPress={() => setBirth(new Date())}><Text style={{ color: t.accent, fontFamily: F.bold }}>Set date</Text></Pressable>}
+        </View>
+        <View style={{ paddingVertical: 12 }}><Seg t={t} items={SEXES} value={sex} onChange={setSex} /></View>
+      </Group>
+      <Text style={{ color: t.sub, fontSize: 12.5, lineHeight: 17, marginHorizontal: 6, marginTop: -6, marginBottom: 14 }}>Girl or boy sets the colors and small touches you see while this child is picked. You can add a photo on the next page.</Text>
+      <Btn t={t} label={busy ? 'Adding...' : 'Add child'} onPress={busy ? undefined : confirm} />
+    </View>
+  );
+}
+
+function KidRow({ t, kid, onPress }: any) {
+  const uri = usePhoto(kid.photo_path);
+  const born = asDate(kid.birth_date)?.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
+      <Avatar uri={uri} size={48} t={t} sex={kid.sex} />
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 18 }}>{kid.name}</Text>
+        <Text style={{ color: t.sub, fontFamily: F.semi, marginTop: 1 }}>{born ? `Born ${born}` : 'Add a birth date'}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={t.sub} />
+    </Pressable>
   );
 }
 
@@ -233,7 +300,7 @@ function AccountPage({ t, deleteAccount, signOut }: any) {
 
 const TITLES: Record<string, string> = { feed: 'Feeding reminder', family: 'Family', look: 'Look', ai: 'Ask AI', account: 'Account', help: 'Help and about' };
 
-export default function Settings({ active, t, familyId, baby, photoUri, onChange, feed, setFeed, prefs, setPrefs, version, links, deleteAccount, signOut }: any) {
+export default function Settings({ active, t, familyId, baby, kids = [], setKid, photoUri, onChange, feed, setFeed, prefs, setPrefs, version, links, deleteAccount, signOut }: any) {
   const [page, setPage] = useState('');
   const [code, setCode] = useState('');
   const [members, setMembers] = useState<any[]>([]);
@@ -252,28 +319,25 @@ export default function Settings({ active, t, familyId, baby, photoUri, onChange
   }, [familyId, active, loadMembers]);
 
   const go = (p: string) => () => { tap(); setPage(p); };
-  const born = asDate(baby.birth_date)?.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+  const phoneLook = prefs.mode === 'boy' ? 'boy' : 'girl';
+  const pageKid = page.startsWith('baby:') ? kids.find((k: any) => k.id === page.slice(5)) ?? null : null;
   const every = !feed.on ? 'Off' : normalize(feed).smart ? 'By time of day' : `Every ${feed.hours}h`;
-  const look = `${prefs.mode === 'boy' ? 'Boy' : 'Girl'} · ${prefs.appearance === 'light' ? 'Light' : prefs.appearance === 'dark' ? 'Dark' : 'Auto'}`;
+  const look = `${(baby.sex ?? phoneLook) === 'boy' ? 'Boy' : 'Girl'} · ${prefs.appearance === 'light' ? 'Light' : prefs.appearance === 'dark' ? 'Dark' : 'Auto'}`;
   return (
     <ScrollView key={page} {...KB} scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 180 }}>
       {page ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14, marginTop: 4 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={go('')} hitSlop={12} style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, shadow]}><Ionicons name="chevron-back" size={22} color={t.accent} /></Pressable>
-          <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, flex: 1 }}>{page === 'baby' ? baby.name : TITLES[page]}</Text>
+          <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, flex: 1 }}>{pageKid ? pageKid.name : page === 'add' ? 'Add a child' : TITLES[page]}</Text>
         </View>
       ) : <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 32, marginBottom: 12 }}>Settings</Text>}
 
       {page === '' ? (
         <View>
-          <Pressable accessibilityRole="button" onPress={go('baby')} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.card, borderRadius: 22, padding: 14, marginBottom: 14, opacity: pressed ? 0.7 : 1 }, shadow]}>
-            <Avatar uri={photoUri} size={60} t={t} />
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <Text numberOfLines={1} style={{ color: t.text, fontFamily: F.heavy, fontSize: 21 }}>{baby.name}</Text>
-              <Text style={{ color: t.sub, fontFamily: F.semi, marginTop: 1 }}>{born ? `Born ${born}` : 'Add a birth date'}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={t.sub} />
-          </Pressable>
+          <Group t={t}>
+            {kids.map((k: any) => <KidRow key={k.id} t={t} kid={k} onPress={go(`baby:${k.id}`)} />)}
+            <Row t={t} label="Add a child" color={t.accent} right={<Ionicons name="add-circle" size={22} color={t.accent} />} onPress={go('add')} />
+          </Group>
           <Group t={t}>
             <Row t={t} icon="notifications" tint="#FBD9C0" label="Feeding reminder" value={every} onPress={go('feed')} />
             <Row t={t} icon="people" tint="#F8C8D4" label="Family and invite code" value={members.length ? String(members.length) : ''} onPress={go('family')} />
@@ -290,12 +354,13 @@ export default function Settings({ active, t, familyId, baby, photoUri, onChange
         </View>
       ) : null}
       {page === 'feed' ? <FeedPage t={t} feed={feed} setFeed={setFeed} /> : null}
-      {page === 'baby' ? <BabyPage t={t} familyId={familyId} baby={baby} photoUri={photoUri} onChange={onChange} /> : null}
+      {pageKid ? <BabyPage t={t} familyId={familyId} baby={pageKid} phoneLook={phoneLook} onChange={onChange} /> : null}
+      {page === 'add' ? <AddKidPage t={t} familyId={familyId} count={kids.length} onAdded={async (id: string) => { await onChange(); setKid(id); setPage(`baby:${id}`); }} /> : null}
       {page === 'family' ? <FamilyPage t={t} familyId={familyId} code={code} members={members} me={me} reload={loadMembers} /> : null}
       {page === 'look' ? (
         <View>
-          <Group t={t} note="These only change this phone.">
-            <Pick t={t} label="Theme" items={[['girl', '🌸 Girl'], ['boy', '💙 Boy']]} value={prefs.mode} onChange={(m: string) => setPrefs({ ...prefs, mode: m })} />
+          <Group t={t} note="Girl or boy is set on each child's page. Light or dark only changes this phone.">
+            <Row t={t} label={`Girl or boy for ${baby.name}`} value={(baby.sex ?? phoneLook) === 'boy' ? 'Boy' : 'Girl'} onPress={go(`baby:${baby.id}`)} />
             <Pick t={t} label="Light or dark" items={[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} value={prefs.appearance ?? 'auto'} onChange={(a: string) => setPrefs({ ...prefs, appearance: a })} />
           </Group>
           <Group t={t} title="Chat bubble" note="Hold the bubble, then drag it anywhere. It goes home when the app is closed."><Row t={t} label="Put it back in its spot" color={t.accent} right={null} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} /></Group>

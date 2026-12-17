@@ -9,9 +9,9 @@ export default function Milestones({ t, familyId, baby, active = true }: any) {
   useEffect(() => {
     if (!active) return;
     let on = true;
-    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).then(({ count, error }: any) => { if (on && !error) setFeeds(count ?? 0); });
+    supabase.from('feedings').select('id', { count: 'exact', head: true }).eq('family_id', familyId).eq('baby_id', baby.id).then(({ count, error }: any) => { if (on && !error) setFeeds(count ?? 0); });
     return () => { on = false; };
-  }, [familyId, active]);
+  }, [familyId, baby.id, active]);
 
   const birth = baby && baby.birth_date ? String(baby.birth_date).slice(0, 10) + 'T12:00:00' : null;
   const days = birth ? ageInDays(birth) : 0;

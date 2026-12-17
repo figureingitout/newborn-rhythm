@@ -29,10 +29,10 @@ export default function Visits({ t, familyId, babyId, sync, active = true }: any
   const [next, setNext] = useState(new Date(Date.now() + 30 * 86400000));
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('doctor_visits').select('*').eq('family_id', familyId).order('visited_at', { ascending: false });
+    const { data, error } = await supabase.from('doctor_visits').select('*').eq('family_id', familyId).or(`baby_id.eq.${babyId},baby_id.is.null`).order('visited_at', { ascending: false });
     if (!error) setItems(data ?? []);
     setLoaded(true);
-  }, [familyId]);
+  }, [familyId, babyId]);
   useEffect(() => { if (active) load(); }, [load, active]);
 
   const reset = () => {

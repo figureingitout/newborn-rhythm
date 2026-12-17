@@ -15,7 +15,7 @@ export default function ScheduleTab(p: any) {
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         <Keep active={v === 'cal'}><Schedule {...p} active={show && v === 'cal'} /></Keep>
-        <Keep active={v === 'pat'}><Patterns t={p.t} familyId={p.familyId} feed={p.feed} setFeed={p.setFeed} active={show && v === 'pat'} /></Keep>
+        <Keep active={v === 'pat'}><Patterns t={p.t} familyId={p.familyId} babyId={p.babyId} feed={p.feed} setFeed={p.setFeed} active={show && v === 'pat'} /></Keep>
         <Keep active={v === 'doc'}><Visits t={p.t} familyId={p.familyId} babyId={p.babyId} sync={p.sync} active={show && v === 'doc'} /></Keep>
       </View>
       <View style={{ flexDirection: 'row', marginLeft: 16, marginRight: 16, marginBottom: 8, padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>

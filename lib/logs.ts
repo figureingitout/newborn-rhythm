@@ -5,7 +5,7 @@ import { byNewest, createLogStore } from './logStore';
 import { readLogs, writeLogs } from './local';
 
 export type Kind = 'nurseL' | 'nurseR' | 'bottle' | 'pee' | 'poop' | 'pump' | 'sleep';
-export type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null; photoPath?: string | null };
+export type Draft = { kind: Kind; at: string; end: string | null; oz: number | null; notes?: string | null; id?: string; table?: string; pick?: boolean; diaper?: boolean; feedType?: string | null; stoolColor?: string | null; stoolConsist?: string | null; stoolAmt?: string | null; blood?: boolean; peeAmt?: string | null; photoPath?: string | null; babyId?: string | null; for?: string[] };
 
 export function toRow(kind: Kind, base: any, at: string, end: string | null, oz: number | null, x: Partial<Draft> = {}): { table: string; row: any } {
   const n = x.notes && x.notes.trim() ? x.notes.trim() : null;
@@ -21,7 +21,7 @@ export function toRow(kind: Kind, base: any, at: string, end: string | null, oz:
 const iso = (v: any) => (v ? new Date(v).toISOString() : null);
 const amount = (v: any) => (v == null ? null : Number(v));
 export function fromRow(table: string, x: any): Draft {
-  const common = { table, id: x.id, notes: x.notes ?? null, photoPath: x.photo_path ?? null };
+  const common = { table, id: x.id, notes: x.notes ?? null, photoPath: x.photo_path ?? null, babyId: x.baby_id ?? null };
   if (table === 'feedings') return { ...common, kind: x.kind === 'bottle' ? 'bottle' : x.side === 'right' ? 'nurseR' : 'nurseL', at: iso(x.started_at)!, end: iso(x.ended_at), oz: amount(x.amount_oz), feedType: x.feed_type ?? null };
   if (table === 'diapers') return { ...common, kind: x.kind === 'pee' ? 'pee' : 'poop', at: iso(x.logged_at)!, end: null, oz: null, stoolColor: x.stool_color ?? null, stoolConsist: x.stool_consistency ?? null, stoolAmt: x.stool_amount ?? null, blood: !!x.blood_or_mucus, peeAmt: x.pee_amount ?? null };
   return { ...common, kind: table === 'pumpings' ? 'pump' : 'sleep', at: iso(x.started_at)!, end: iso(x.ended_at), oz: table === 'pumpings' ? amount(x.amount_oz) : null };
@@ -35,10 +35,10 @@ async function fetchRows(familyId: string): Promise<Draft[] | null> {
   if (!(await hasSession())) return null;
   const since = new Date(Date.now() - DAYS).toISOString();
   const [f, d, p, z] = await Promise.all([
-    supabase.from('feedings').select('id,kind,side,amount_oz,started_at,ended_at,notes,photo_path,feed_type').eq('family_id', familyId).gte('started_at', since),
-    supabase.from('diapers').select('id,kind,logged_at,notes,photo_path,stool_color,stool_consistency,stool_amount,blood_or_mucus,pee_amount').eq('family_id', familyId).gte('logged_at', since),
+    supabase.from('feedings').select('id,baby_id,kind,side,amount_oz,started_at,ended_at,notes,photo_path,feed_type').eq('family_id', familyId).gte('started_at', since),
+    supabase.from('diapers').select('id,baby_id,kind,logged_at,notes,photo_path,stool_color,stool_consistency,stool_amount,blood_or_mucus,pee_amount').eq('family_id', familyId).gte('logged_at', since),
     supabase.from('pumpings').select('id,amount_oz,started_at,ended_at,notes,photo_path').eq('family_id', familyId).gte('started_at', since),
-    supabase.from('sleeps').select('id,started_at,ended_at,notes,photo_path').eq('family_id', familyId).gte('started_at', since),
+    supabase.from('sleeps').select('id,baby_id,started_at,ended_at,notes,photo_path').eq('family_id', familyId).gte('started_at', since),
   ]);
   if (f.error || d.error || p.error || z.error) return null;
   return byNewest([
@@ -116,3 +116,4 @@ export function useLogs(familyId: string | null) {
   const mine = !!familyId && state.familyId === familyId;
   return useMemo(() => ({ entries: mine ? state.entries : NONE, pending: mine && state.pending, ready: mine && state.ready, load, write }), [mine, state, load, write]);
 }
+

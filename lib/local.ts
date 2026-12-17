@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Small copies kept on this phone so the app opens right away. Cleared on sign-out.
 const BOOT = 'nr_boot_v1', LOGS = 'nr_logs_v1', PHOTOS = 'nr_photos_v1';
-export type Boot = { uid: string; familyId: string; baby: any };
+export type Boot = { uid: string; familyId: string; baby: any; babies?: any[] };
 
 async function read(key: string): Promise<any> {
   try { const v = await AsyncStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; }

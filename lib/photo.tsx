@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './supabase';
 import { readPhotos, writePhotos } from './local';
 import { F, tap } from './ui';
@@ -57,11 +58,29 @@ export function usePhoto(path?: string | null) {
 // For <Image>: prefer the copy already on the phone.
 export const photoSource = (uri: string) => ({ uri, cache: 'force-cache' as const });
 
-export function Avatar({ uri, size, t }: any) {
-  if (uri) return <Image source={photoSource(uri)} onError={() => photoFailed(uri)} style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: t.accent + '66' }} />;
+// Soft colors for the boy and girl touches. Log button colors never change with these.
+export const KID_LOOK: Record<string, { accent: string; soft: string; badge: string }> = {
+  girl: { accent: '#E27BA5', soft: '#FBDCE7', badge: 'flower' },
+  boy: { accent: '#5B9BE8', soft: '#D9E9FB', badge: 'star' },
+};
+
+export function Avatar({ uri, size, t, sex }: any) {
+  const look = sex ? KID_LOOK[sex] : null;
+  const face = uri
+    ? <Image source={photoSource(uri)} onError={() => photoFailed(uri)} style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 3, borderColor: (look?.accent ?? t.accent) + '66' }} />
+    : (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: look ? look.soft : t.accent + '33', borderWidth: look ? Math.max(2, size / 30) : 0, borderColor: (look?.accent ?? t.accent) + '66', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontSize: size * 0.48 }}>👶</Text>
+      </View>
+    );
+  if (!look || size < 40) return face;
+  const b = Math.round(size * 0.34);
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.accent + '33', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: size * 0.48 }}>👶</Text>
+    <View style={{ width: size, height: size }}>
+      {face}
+      <View style={{ position: 'absolute', right: -2, bottom: -2, width: b, height: b, borderRadius: b / 2, backgroundColor: look.accent, borderWidth: 2, borderColor: t.card, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name={look.badge as any} size={Math.round(b * 0.55)} color="#fff" />
+      </View>
     </View>
   );
 }
@@ -114,7 +133,7 @@ export function PhotoControls({ t, familyId, baby, uri, onChange }: any) {
   };
   return (
     <View style={{ alignItems: 'center', marginTop: 10, marginBottom: 18 }}>
-      <Avatar uri={uri} size={120} t={t} />
+      <Avatar uri={uri} size={120} t={t} sex={baby.sex} />
       <Pressable accessibilityRole="button" disabled={busy} hitSlop={8} onPress={pick}><Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16, marginTop: 10 }}>{busy ? 'Saving...' : baby.photo_path ? 'Change photo' : 'Add a photo'}</Text></Pressable>
       {baby.photo_path && !busy ? <Pressable accessibilityRole="button" hitSlop={8} onPress={remove}><Text style={{ color: t.sub, fontFamily: F.bold, marginTop: 10 }}>Remove photo</Text></Pressable> : null}
       <Text style={{ color: t.sub, marginTop: 8 }}>Only your family can see it.</Text>
