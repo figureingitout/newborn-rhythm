@@ -194,6 +194,14 @@ function useFeedCfg() {
   return { cfg, update };
 }
 
+// Signs this phone out. Reminders are cancelled first so a signed-out phone stops getting feed alerts.
+// A global sign-out needs the network; if it fails (offline), this phone is still signed out locally.
+async function endSession() {
+  try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch {}
+  const { error } = await supabase.auth.signOut();
+  if (error) await supabase.auth.signOut({ scope: 'local' });
+}
+
 const REPEAT_IDS = ['next-feed-r1', 'next-feed-r2', 'next-feed-r3'];
 const clearRepeats = async () => { for (const id of REPEAT_IDS) { try { await Notifications.cancelScheduledNotificationAsync(id); } catch {} } };
 const clearFeedNotes = async () => {
@@ -309,7 +317,7 @@ export default function App() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data: sub } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'SIGNED_OUT') setTab('Today'); });
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -1251,7 +1259,7 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         const { error } = await supabase.rpc('delete_my_account');
         if (error) return Alert.alert('Could not delete', error.message);
         try { await SecureStore.deleteItemAsync('ai_key'); await SecureStore.deleteItemAsync('community_terms_ok'); } catch {}
-        await supabase.auth.signOut({ scope: 'local' });
+        await endSession();
       } },
     ]) },
   ]);
@@ -1364,8 +1372,9 @@ function Settings({ t, familyId, baby, photoUri, onChange, feed, setFeed, prefs,
         <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}><Text style={{ color: t.accent, marginTop: 12, fontFamily: F.bold }}>Get a free Gemini key ›</Text></Pressable>
       </Card>
 
-      <View style={{ height: 20 }} />
-      <Btn t={t} soft label="Sign out" onPress={() => supabase.auth.signOut()} />
+      <Text style={[s.h2, { color: t.text }]}>Account</Text>
+      <ChangePassword t={t} />
+      <Btn t={t} soft label="Sign out" onPress={() => Alert.alert('Sign out?', 'Feeding and schedule reminders stop on this phone until you sign in again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => { endSession(); } }])} />
       <View style={{ height: 10 }} />
       <Btn t={t} soft label="Delete my account" onPress={deleteAccount} />
       {PRIVACY_URL ? <Pressable onPress={() => Linking.openURL(PRIVACY_URL)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 14, fontFamily: F.bold }}>Privacy policy</Text></Pressable> : null}
