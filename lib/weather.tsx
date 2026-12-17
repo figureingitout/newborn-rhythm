@@ -31,27 +31,15 @@ function sky(code: number, day: boolean): [string, string] {
 
 // Practical how-to for whoever is heading out with the baby. Based on common pediatric guidance (AAP / HealthyChildren.org).
 const COLD_MORE = [
-  'Dress the baby in one more layer than you are wearing, plus a hat. Add mittens and socks or booties for longer trips.',
-  'Car seat: no puffy coat or snowsuit under the straps. Buckle the baby in thin layers, snug the harness, then put a blanket or the coat on top.',
-  'Keep the infant car seat inside between trips so it is not ice-cold, and warm up the car first.',
-  'Check warmth on the back of the neck or the chest, not hands and feet. Sweaty means too warm. A cool chest means add a layer.',
-  'Back inside, take the hat and extra layers off. For sleep, use a sleep sack, not loose blankets or a hat.',
+  'No puffy coat under car seat straps. Buckle in thin layers, then put the coat or a blanket on top.',
+  'Feel the back of the neck to check warmth. Sweaty means too warm.',
 ];
-const VERY_COLD_MORE = [
-  'Keep time outside to a few minutes. Cheeks, ears, fingers and toes get frostbite fastest.',
-  'Pack a spare blanket, a feed and a charged phone in case you get stuck.',
-];
+const VERY_COLD_MORE = ['Keep time outside to a few minutes. Cheeks, ears, fingers and toes get frostbite fastest.'];
 const WET_MORE = [
-  'Stroller rain cover on, but leave a gap for air.',
-  'Pack a change of clothes. Change the baby out of anything damp right away, because wet fabric pulls heat fast.',
-  'Wet steps and parking lots are slick. Carry the car seat close to your body and skip the umbrella if you need both hands.',
-  'Wipe the car seat and stroller dry so the baby is not sitting on damp fabric.',
+  'Use the stroller rain cover, but leave a gap for air.',
+  'Bring a change of clothes. Wet fabric pulls heat fast.',
 ];
-const SNOW_MORE = [
-  'Clear snow from around the car\'s tailpipe before running the engine with the baby inside.',
-  'On ice, a front carrier keeps your hands free for railings. Walk slowly and take shorter steps.',
-];
-const GERMS = 'Cold and flu season: wash hands when you come in, and keep sick visitors away. If a baby under 2 months has a temperature of 100.4°F or higher, call the doctor right away.';
+const SNOW_MORE = ['Clear snow from around the car\'s tailpipe before running the engine with the baby inside.'];
 
 function tips(w: Wx): Tip[] {
   const out: Tip[] = [];
@@ -67,7 +55,6 @@ function tips(w: Wx): Tip[] {
   else if (!snow && w.rain >= 50) out.push({ emoji: '☔', text: 'Rain is likely today (' + Math.round(w.rain) + '%). Keep a cover handy.', warn: true, more: WET_MORE });
   if (snow) out.push({ emoji: '❄️', text: 'Snow in the forecast. Watch for slick paths and keep the baby warm and dry.', warn: true, more: SNOW_MORE });
   if (w.wind >= 20) out.push({ emoji: '💨', text: 'Windy (' + Math.round(w.wind) + ' mph). Shield the baby from the wind outdoors.', warn: true, more: ['Wind makes it feel much colder. A stroller cover or turning the stroller away from the wind helps.'] });
-  if (f <= 45 || wet || snow) out.push({ emoji: '🧼', text: GERMS, warn: false });
   if (!out.length && f > 45 && f < 80) out.push({ emoji: '🌳', text: 'Comfortable out. A short stroller walk could be nice.', warn: false });
   return out;
 }
@@ -118,6 +105,7 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [more, setMore] = useState<number | null>(null); // which tip shows its extra steps
 
   const refresh = useCallback(async (l: Loc, force: boolean) => {
     const key = keyFor(l);
@@ -229,13 +217,14 @@ export function WeatherChip({ t, F, active = true }: { t: any; F: any; active?: 
                   <View style={{ flex: 1 }}><Text style={sub}>Wind</Text><Text style={{ color: t.text, fontFamily: F.bold }}>{Math.round(wx.wind)} mph</Text></View>
                 </View>
                 {list.map((x, i) => (
-                  <View key={i} style={{ flexDirection: 'row', alignItems: x.more ? 'flex-start' : 'center', marginTop: 10, padding: 10, borderRadius: 14, backgroundColor: x.warn ? t.accent + '22' : t.line }}>
+                  <Pressable key={i} disabled={!x.more} accessibilityRole={x.more ? 'button' : undefined} accessibilityState={x.more ? { expanded: more === i } : undefined} onPress={() => setMore(more === i ? null : i)} style={{ flexDirection: 'row', alignItems: more === i ? 'flex-start' : 'center', marginTop: 10, padding: 10, borderRadius: 14, backgroundColor: x.warn ? t.accent + '22' : t.line }}>
                     <Text style={{ fontSize: 22, marginRight: 10 }}>{x.emoji}</Text>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: t.text, lineHeight: 19, fontFamily: x.more ? F.bold : undefined }}>{x.text}</Text>
-                      {x.more?.map((m, j) => <Text key={j} style={{ color: t.text, lineHeight: 19, marginTop: 6 }}>• {m}</Text>)}
+                      <Text style={{ color: t.text, lineHeight: 19 }}>{x.text}</Text>
+                      {more === i ? x.more?.map((m, j) => <Text key={j} style={{ color: t.text, lineHeight: 19, marginTop: 6 }}>• {m}</Text>) : null}
+                      {x.more ? <Text style={{ color: t.accent, fontFamily: F.bold, marginTop: 4 }}>{more === i ? 'Less' : 'More'}</Text> : null}
                     </View>
-                  </View>
+                  </Pressable>
                 ))}
                 <Text style={{ color: t.sub, fontSize: 11, marginTop: 8 }}>General comfort tips only, not medical advice. Updated {new Date(wx.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</Text>
               </View>
