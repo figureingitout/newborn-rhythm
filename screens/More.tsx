@@ -22,7 +22,7 @@ export default function More({ t, familyId, baby, renderSettings, sync, feed, se
           <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16 }}>More</Text>
         </Pressable>
         {sub === 'Report' && <Report t={t} familyId={familyId} />}
-        {sub === 'Patterns' && <Patterns t={t} familyId={familyId} feed={feed} setFeed={setFeed} />}
+        {sub === 'Patterns' && <Patterns t={t} familyId={familyId} babyId={baby.id} feed={feed} setFeed={setFeed} />}
         {sub === 'Visits' && <Visits t={t} familyId={familyId} babyId={baby.id} sync={sync} />}
         {sub === 'Inventory' && <Inventory t={t} familyId={familyId} />}
         {sub === 'Settings' && renderSettings()}

@@ -3,7 +3,7 @@ import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './supabase';
-import { usePhoto } from './photo';
+import { photoFailed, photoSource, usePhoto } from './photo';
 import { F, tap } from './ui';
 
 const BUCKET = 'baby-photos';
@@ -23,7 +23,7 @@ export function LogThumb({ path, size = 44, onPress }: { path?: string | null; s
   if (!path || !uri) return null;
   return (
     <Pressable onPress={onPress} disabled={!onPress}>
-      <Image source={{ uri }} style={{ width: size, height: size, borderRadius: 10 }} />
+      <Image source={photoSource(uri)} onError={() => photoFailed(uri)} style={{ width: size, height: size, borderRadius: 10 }} />
     </Pressable>
   );
 }
@@ -58,7 +58,7 @@ export function LogPhoto({ t, familyId, path, onChange }: { t: any; familyId: st
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, marginBottom: 6 }}>
-      {path && uri ? <Image source={{ uri }} style={{ width: 72, height: 72, borderRadius: 14, marginRight: 12 }} /> : null}
+      {path && uri ? <Image source={photoSource(uri)} onError={() => photoFailed(uri)} style={{ width: 72, height: 72, borderRadius: 14, marginRight: 12 }} /> : null}
       <Pressable onPress={choose} disabled={busy} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: t.line }}>
         <Ionicons name="camera-outline" size={18} color={t.text} style={{ marginRight: 6 }} />
         <Text style={{ color: t.text, fontFamily: F.bold }}>{busy ? 'Saving...' : path ? 'Change photo' : 'Add photo'}</Text>

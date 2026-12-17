@@ -44,6 +44,8 @@ const SCREEN_W = Dimensions.get('window').width;
 export function SwipeRow({ children, onDelete }: any) {
   const x = useRef(new Animated.Value(0)).current;
   const busy = useRef(false);
+  const del = useRef(onDelete);
+  del.current = onDelete;
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
     onPanResponderTerminationRequest: () => false,
@@ -53,7 +55,7 @@ export function SwipeRow({ children, onDelete }: any) {
       if (g.dx < -SCREEN_W * 0.35 || (g.vx < -0.9 && g.dx < -60)) {
         busy.current = true;
         Animated.timing(x, { toValue: -SCREEN_W, duration: 160, useNativeDriver: true }).start(() => {
-          onDelete();
+          del.current();
           x.setValue(0);
           busy.current = false;
         });

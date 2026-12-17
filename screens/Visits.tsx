@@ -9,8 +9,9 @@ const num = (v: string) => { const n = parseFloat(v.replace(',', '.')); return i
 const wtxt = (oz: number) => `${Math.floor(oz / 16)} lb ${Math.round((oz % 16) * 10) / 10} oz`;
 const dtxt = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 
-export default function Visits({ t, familyId, babyId, sync }: any) {
+export default function Visits({ t, familyId, babyId, sync, active = true }: any) {
   const [items, setItems] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [hadNext, setHadNext] = useState(false);
@@ -28,10 +29,11 @@ export default function Visits({ t, familyId, babyId, sync }: any) {
   const [next, setNext] = useState(new Date(Date.now() + 30 * 86400000));
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('doctor_visits').select('*').eq('family_id', familyId).order('visited_at', { ascending: false });
-    setItems(data ?? []);
-  }, [familyId]);
-  useEffect(() => { load(); }, [load]);
+    const { data, error } = await supabase.from('doctor_visits').select('*').eq('family_id', familyId).or(`baby_id.eq.${babyId},baby_id.is.null`).order('visited_at', { ascending: false });
+    if (!error) setItems(data ?? []);
+    setLoaded(true);
+  }, [familyId, babyId]);
+  useEffect(() => { if (active) load(); }, [load, active]);
 
   const reset = () => {
     setEditId(null); setHadNext(false);
@@ -65,11 +67,16 @@ export default function Visits({ t, familyId, babyId, sync }: any) {
     }
     tap(); setOpen(false); reset(); load();
   };
-  const del = async (id: string) => { await supabase.from('doctor_visits').delete().eq('id', id); load(); };
+  const del = async (id: string) => {
+    setItems((p) => p.filter((x) => x.id !== id));
+    const { error } = await supabase.from('doctor_visits').delete().eq('id', id);
+    if (error) Alert.alert('Could not delete', error.message);
+    load();
+  };
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView {...KB} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
+      <ScrollView {...KB} scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 160 }}>
         <Text style={[s.h1, { color: t.text }]}>Doctor visits</Text>
         <Btn t={t} label="+ Add a visit" onPress={() => { reset(); setOpen(true); }} />
         <View style={{ height: 12 }} />
@@ -93,7 +100,7 @@ export default function Visits({ t, familyId, babyId, sync }: any) {
             </SwipeRow>
           );
         })}
-        {items.length === 0 && <Empty t={t} emoji="🩺" title="No visits yet" body="Add each visit to keep weight, vaccines and what the doctor said in one place." />}
+        {loaded && items.length === 0 && <Empty t={t} emoji="🩺" title="No visits yet" body="Add each visit to keep weight, vaccines and what the doctor said in one place." />}
         <Text style={{ color: t.sub, fontSize: 12, marginTop: 12 }}>Tap a visit to edit it. Swipe left to delete. This is a personal record, not medical advice. Call your pediatrician with any concern.</Text>
       </ScrollView>
 

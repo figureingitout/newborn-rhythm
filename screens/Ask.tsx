@@ -17,7 +17,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
   const [all, setAll] = useState(false);
   const [acts, setActs] = useState<any[]>([]);
   const [shops, setShops] = useState<any[]>([]);
-  useEffect(() => { supabase.from('tips').select('*').order('id').then(({ data }) => setTips(data ?? [])); }, []);
+  useEffect(() => { if (SHOW_TIPS) supabase.from('tips').select('*').order('id').then(({ data }) => setTips(data ?? [])); }, []);
 
   const doy = Math.floor((Date.now() - +new Date(new Date().getFullYear(), 0, 0)) / 86400000);
   const today = tips.length ? tips[doy % tips.length] : null;
@@ -71,10 +71,10 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
       const since = new Date(Date.now() - 7 * 86400000).toISOString();
       const nowD = new Date();
       const empty = { data: [] as any[] };
-      const [f, d, z] = familyId ? await Promise.all([
-        supabase.from('feedings').select('kind,started_at,amount_oz').eq('family_id', familyId).gte('started_at', since),
-        supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).gte('logged_at', since),
-        supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).gte('started_at', since),
+      const [f, d, z] = familyId && baby ? await Promise.all([
+        supabase.from('feedings').select('kind,started_at,amount_oz').eq('family_id', familyId).eq('baby_id', baby.id).gte('started_at', since),
+        supabase.from('diapers').select('kind,logged_at').eq('family_id', familyId).eq('baby_id', baby.id).gte('logged_at', since),
+        supabase.from('sleeps').select('started_at,ended_at').eq('family_id', familyId).eq('baby_id', baby.id).gte('started_at', since),
       ]) : [empty, empty, empty];
       const feeds = ((f as any).data ?? []).map((x: any) => ({ at: +new Date(x.started_at), kind: x.kind, oz: x.amount_oz == null ? 0 : Number(x.amount_oz) }));
       const dia = ((d as any).data ?? []).map((x: any) => ({ at: +new Date(x.logged_at), kind: x.kind }));
