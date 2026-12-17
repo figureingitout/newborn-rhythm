@@ -36,6 +36,7 @@ import Milestones from './screens/Milestones';
 import { currentAgeNote } from './lib/milestones';
 import { LogPhoto, LogThumb } from './lib/logPhoto';
 import * as usage from './lib/analytics';
+import { suggest as suggestAmounts, recentAmounts } from './lib/bottleAmounts';
 usage.start();
 
 const VERSION: string = require('./app.json').expo.version;
@@ -689,14 +690,18 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
   );
 }
 
-function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveFor, onDelete, kids = [], kidId }: { kids?: any[]; kidId?: string; familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
+function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveFor, onDelete, kids = [], kidId, recent = [] }: { kids?: any[]; kidId?: string; recent?: Draft[]; familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>(draft.kind);
   const [at, setAt] = useState(() => new Date(draft.at));
   const [dur, setDur] = useState(() => (draft.end ? String(mins(draft.at, draft.end)) : ''));
-  const [amt, setAmt] = useState(() => (draft.oz != null ? numText(draft.oz, unit) : ''));
+  // A new bottle starts at this baby's last bottle (amount and what was in it).
+  const lastBottleOz = useMemo(() => recentAmounts(recent, 'bottle')[0] ?? null, [recent]);
+  const [amt, setAmt] = useState(() => (draft.oz != null ? numText(draft.oz, unit) : !draft.id && draft.kind === 'bottle' && lastBottleOz != null ? numText(lastBottleOz, unit) : ''));
   const [note, setNote] = useState(draft.notes ?? '');
   const [photo, setPhoto] = useState<string | null>(draft.photoPath ?? null);
-  const [feedType, setFeedType] = useState<string | null>(draft.feedType ?? null);
+  // Switching a new entry away from bottle drops the remembered bottle amount.
+  useEffect(() => { if (!draft.id && kind !== 'bottle' && lastBottleOz != null && amt === numText(lastBottleOz, unit)) setAmt(''); }, [kind]);
+  const [feedType, setFeedType] = useState<string | null>(() => draft.feedType ?? (!draft.id && draft.kind === 'bottle' ? recent.find((e) => e.kind === 'bottle' && e.feedType)?.feedType ?? null : null));
   const [sColor, setSColor] = useState<string | null>(draft.stoolColor ?? null);
   const [sCons, setSCons] = useState<string | null>(draft.stoolConsist ?? null);
   const [sAmt, setSAmt] = useState<string | null>(draft.stoolAmt ?? null);
@@ -758,7 +763,9 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveF
       blood: kind === 'poop' ? blood : false, peeAmt: kind === 'pee' ? peeAmt : null,
     });
   };
-  const quick = unit === 'ml' ? [30, 60, 90, 120, 150] : [1, 2, 3, 4, 5];
+  // Quick buttons centre on what baby usually takes, so they grow as feeds get bigger.
+  const sug = useMemo(() => suggestAmounts(recent, kind, unit), [recent, kind, unit]);
+  const quick = sug.quick;
   const warn = kind === 'poop' && sColor ? (sColor.split(',').map((c) => COLOR_NOTES[c]).filter(Boolean)[0] ?? null) : null;
   const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8 };
   const startsTimer = !editing && m.timed && !(parseInt(dur, 10) > 0);
@@ -841,6 +848,7 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveF
             </View>
             <Input t={t} style={{ fontSize: 34, textAlign: 'center', fontFamily: F.heavy, paddingVertical: 18, backgroundColor: t.line }} placeholder={unit === 'ml' ? '0 ml' : '0 oz'} keyboardType="decimal-pad" value={amt} onChangeText={setAmt} />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {kind === 'bottle' && !editing && lastBottleOz != null ? <Text style={{ color: t.sub, textAlign: 'center', marginTop: -2, marginBottom: 10, width: '100%' }}>Last bottle <Text style={{ color: t.accent, fontFamily: F.bold }}>{numText(lastBottleOz, unit)} {unit}</Text>{sug.usual != null ? <Text> · usually about <Text style={{ color: t.accent, fontFamily: F.bold }}>{sug.usual} {unit}</Text></Text> : null}</Text> : null}
               {quick.map((q) => <Chip key={q} t={t} label={`${q} ${unit}`} on={amt === String(q)} onPress={() => setAmt(String(q))} />)}
             </View>
           </Card>
@@ -1181,7 +1189,7 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
             </ScrollView>
           </Modal>
         )}
-        {modal && <EntryModal key={(modal.id ?? 'new') + modal.at + modal.kind} familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} kids={kids} kidId={baby.id} />}
+        {modal && <EntryModal key={(modal.id ?? 'new') + modal.at + modal.kind} familyId={familyId} t={t} draft={modal} unit={unit} onUnit={(u) => setPrefs({ ...prefs, unit: u })} onClose={() => setModal(null)} onSave={onSave} onDelete={removeEntry} kids={kids} kidId={baby.id} recent={entries} />}
       </ScrollView>
       {undo && (
         <View style={{ position: 'absolute', left: 16, right: 70, bottom: 14, backgroundColor: t.ink, borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
