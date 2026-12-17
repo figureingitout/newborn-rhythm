@@ -532,7 +532,8 @@ function Pulse({ children, style }: any) {
   return <Animated.View style={[style, { transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.025] }) }], opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] }) }]}>{children}</Animated.View>;
 }
 
-function Ring({ size = 64, progress = 0, color, track, children }: any) {
+// rider: a small heart or rocket at the tip of the ring. The rocket turns to fly along the circle.
+function Ring({ size = 64, progress = 0, color, track, children, rider }: any) {
   const stroke = 7;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -544,6 +545,17 @@ function Ring({ size = 64, progress = 0, color, track, children }: any) {
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={`${c} ${c}`} strokeDashoffset={c * (1 - p)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       </Svg>
       {children}
+      {rider && p > 0 ? (() => {
+        const a = -90 + 360 * p, rad = (a * Math.PI) / 180, d = 18;
+        const x = size / 2 + r * Math.cos(rad) - d / 2, y = size / 2 + r * Math.sin(rad) - d / 2;
+        // Ionicons' rocket points up and to the right, so turning it by a + 135 points it clockwise along the ring.
+        const turn = rider === 'rocket' ? a + 135 : 0;
+        return (
+          <View pointerEvents="none" style={{ position: 'absolute', left: x, top: y, width: d, height: d, borderRadius: d / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
+            <Ionicons name={rider} size={12} color={color} style={{ transform: [{ rotate: `${turn}deg` }] }} />
+          </View>
+        );
+      })() : null}
     </View>
   );
 }
@@ -1091,7 +1103,7 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
 
         {feed.on && lastFeed ? (
           <Card t={t} onPress={overdue ? () => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, pick: true }); } : undefined} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
-            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track}>
+            <Ring size={64} progress={feedProgress} color={overdue ? '#E58A5B' : t.accent} track={track} rider={t.mode === 'boy' ? 'rocket' : 'heart'}>
               <Text style={{ fontSize: 22 }}>{overdue ? '⏰' : '🍼'}</Text>
             </Ring>
             <View style={{ marginLeft: 14, flex: 1 }}>
