@@ -61,7 +61,7 @@ export const photoSource = (uri: string) => ({ uri, cache: 'force-cache' as cons
 // Soft colors for the boy and girl touches. Log button colors never change with these.
 export const KID_LOOK: Record<string, { accent: string; soft: string; badge: string }> = {
   girl: { accent: '#E27BA5', soft: '#FBDCE7', badge: 'flower' },
-  boy: { accent: '#5B9BE8', soft: '#D9E9FB', badge: 'star' },
+  boy: { accent: '#5B9BE8', soft: '#D9E9FB', badge: 'rocket' },
 };
 
 export function Avatar({ uri, size, t, sex }: any) {

@@ -29,9 +29,9 @@ export function KidBar({ t, kids, kidId, setKid }: any) {
   );
 }
 
-// Faint flowers and hearts, or clouds and stars, behind the header. Drawn on the right so they never sit under text.
+// Faint flowers and hearts, or clouds and rockets, behind the header. Drawn on the right so they never sit under text.
 const SPOTS = [[0.77, 18, 30, -14], [0.91, 52, 18, 12], [0.65, 42, 15, 8], [0.88, 106, 18, -10], [0.66, 110, 14, 14]];
-const SHAPES: Record<string, string[]> = { girl: ['flower', 'heart', 'heart', 'flower', 'heart'], boy: ['cloud', 'star', 'star', 'cloud', 'star'] };
+const SHAPES: Record<string, string[]> = { girl: ['flower', 'heart', 'heart', 'flower', 'heart'], boy: ['cloud', 'rocket', 'rocket', 'cloud', 'rocket'] };
 export function Motif({ t, sex }: any) {
   const { width } = useWindowDimensions();
   const look = KID_LOOK[sex];
