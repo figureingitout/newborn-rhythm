@@ -24,6 +24,7 @@ import { logTime } from './lib/timeLog';
 import TimeWheel from './screens/TimeWheel';
 import { NamePrompt } from './screens/Family';
 import { normalize, hoursFor } from './lib/feedingIntervals';
+import TabBar from './screens/TabBar';
 import More from './screens/More';
 import Ask from './screens/Ask';
 import Schedule from './screens/ScheduleTab';
@@ -59,7 +60,7 @@ const THEMES = {
   boy: { accent: '#5B9BE8', g1: '#DDEEFD', g2: '#D9F3E6' },
   neutral: { accent: '#8E86E8', g1: '#F1E6F7', g2: '#DFE6FB' },
 };
-type Prefs = { mode: Mode; unit: Unit; appearance?: string; fab?: { x: number; y: number } | null };
+type Prefs = { mode: Mode; unit: Unit; appearance?: string; fab?: { x: number; y: number } | null; tabs?: string[] | null };
 function usePrefs() {
   const [prefs, setP] = useState<Prefs>({ mode: 'girl', unit: 'ml' });
   const [loaded, setLoaded] = useState(false);
@@ -249,6 +250,7 @@ const TABS = [
   { k: 'Milestones', on: 'trophy', off: 'trophy-outline' },
   { k: 'Settings', on: 'settings', off: 'settings-outline' },
 ];
+const TABS_GIRL = TABS.map((x) => (x.k === 'Settings' ? { ...x, on: 'flower', off: 'flower-outline' } : x));
 
 export default function App() {
   const { prefs, setPrefs, loaded: prefsLoaded } = usePrefs();
@@ -404,7 +406,7 @@ export default function App() {
       <View style={{ flex: 1 }}>
         {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
         <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} go={setTab} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
-        <Keep active={tab === 'Schedule'}><ScheduleMemo active={tab === 'Schedule'} t={t} familyId={familyId} babyId={baby.id} sync={sync} feed={feed} setFeed={setFeed} /></Keep>
+        <Keep active={tab === 'Schedule'}><ScheduleMemo active={tab === 'Schedule'} t={t} familyId={familyId} babyId={baby.id} name={firstName(baby)} many={many} lastFeed={kidLastFeed(allLogs.entries, baby.id, many, FEEDS)} sync={sync} feed={feed} setFeed={setFeed} /></Keep>
         {tab === 'Community' && <Community t={t} />}
         <Keep active={tab === 'Reports'}><ReportsMemo active={tab === 'Reports'} t={t} familyId={familyId} babyId={baby.id} /></Keep>
         <Keep active={tab === 'Milestones'}><MilestonesMemo active={tab === 'Milestones'} t={t} familyId={familyId} baby={baby} /></Keep>
@@ -425,17 +427,7 @@ export default function App() {
         <Ionicons name={fbMenu ? 'close' : 'chatbox-ellipses-outline'} size={20} color={t.accent} />
       </View>
       </Animated.View>
-      <View style={[s.tabbar, { backgroundColor: t.card }]}>
-        {TABS.map((x) => {
-          const on = tab === x.k;
-          return (
-            <Pressable key={x.k} style={[s.tab, on ? { backgroundColor: (TAB_C[x.k] ?? t.accent) + '26' } : null]} onPress={() => { tap(); if (tab !== x.k) usage.tapped('Tab: ' + x.k); setTab(x.k); }}>
-              <Ionicons name={(x.k === 'Settings' && t.mode === 'girl' ? (on ? 'flower' : 'flower-outline') : on ? x.on : x.off) as any} size={23} color={on ? (TAB_C[x.k] ?? t.accent) : t.sub} />
-              <Text style={{ color: on ? (TAB_C[x.k] ?? t.accent) : t.sub, fontSize: 10, marginTop: 2, fontFamily: on ? F.bold : F.semi }}>{x.k}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <TabBar t={t} tabs={t.mode === 'girl' ? TABS_GIRL : TABS} colors={TAB_C} tab={tab} onTab={setTab} saved={prefs.tabs} onOrder={(tabs) => setPrefs({ ...prefsRef.current, tabs })} />
       <NamePrompt t={t} familyId={familyId} />
       {fbOpen && <FeedbackModal t={t} familyId={familyId} screen={tab} initial={fbMode} entries={entries} baby={baby} reload={load} onClose={() => setFbOpen(false)} />}
     </SafeAreaView>
@@ -1137,7 +1129,7 @@ function Today({ active: showing, go, t, familyId, baby, kids = [], photoUri, lo
 
         
 
-        <Label t={t} hint="Information only">Right now</Label>
+        <Label t={t}>Right now</Label>
 
         {feed.on && lastFeed ? (
           <Card t={t} onPress={overdue ? () => { tap(); setModal({ kind: 'bottle', at: new Date().toISOString(), end: null, oz: null, pick: true }); } : undefined} style={[{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: overdue ? '#E58A5B' : t.accent }, overdue ? { backgroundColor: PAL.peach } : null]}>
@@ -1371,6 +1363,4 @@ const s = StyleSheet.create({
   card: { padding: 14, borderRadius: 22, marginBottom: 10, shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   pill: { backgroundColor: '#ffffffaa', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, alignItems: 'center' },
   fab: { position: 'absolute', bottom: 112, right: 14, width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, zIndex: 20, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  tabbar: { flexDirection: 'row', marginHorizontal: 14, marginBottom: Platform.OS === 'ios' ? 6 : 10, padding: 6, borderRadius: 30, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 22 },
 });

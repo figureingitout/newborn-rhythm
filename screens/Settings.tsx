@@ -3,7 +3,7 @@ import { Alert, Linking, Pressable, ScrollView, Share, Switch, Text, TextInput, 
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import { CHANGELOG } from '../lib/changelog';
-import { enable, normalize, valid } from '../lib/feedingIntervals';
+import { apply, enable, fmtHours, normalize, quarter, step, valid } from '../lib/feedingIntervals';
 import { Avatar, PhotoControls, usePhoto } from '../lib/photo';
 import { DateField } from '../lib/pickers';
 import { currentUserId, supabase } from '../lib/supabase';
@@ -44,55 +44,88 @@ export const Seg = ({ t, items, value, onChange, width }: any) => (
   </View>
 );
 const Pick = ({ t, label, ...p }: any) => <View style={{ paddingVertical: 12 }}><Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16, marginBottom: 8 }}>{label}</Text><Seg t={t} {...p} /></View>;
-const Toggle = ({ t, label, value, onChange }: any) => <Row t={t} label={label} right={<Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: t.accent, false: t.line }} />} />;
+export const Toggle = ({ t, label, value, onChange }: any) => <Row t={t} label={label} right={<Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: t.accent, false: t.line }} />} />;
 
 const HOURS = [2, 2.5, 3, 4];
 const PERIODS = [['morning', 'Morning', '5 AM to noon'], ['afternoon', 'Afternoon', 'noon to 5 PM'], ['evening', 'Evening', '5 to 9 PM'], ['overnight', 'Overnight', '9 PM to 5 AM']];
 
-function FeedPage({ t, feed, setFeed }: any) {
+// One part of the day: minus and plus move it 15 minutes, and tapping the time lets you type hours.
+function StepRow({ t, label, when, usual, value, onChange }: any) {
+  const [typing, setTyping] = useState<string | null>(null);
+  const done = () => {
+    const v = typing ?? '';
+    setTyping(null);
+    if (!v.trim() || num(v) === value) return;
+    if (!valid(num(v))) return Alert.alert('Check hours', 'Enter 0.5 to 12 hours.');
+    onChange(num(v));
+  };
+  const btn = (dir: 1 | -1) => {
+    const next = step(value, dir), off = next === value;
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}, 15 minutes ${dir > 0 ? 'more' : 'less'}`} disabled={off} hitSlop={6} onPress={() => { tap(); if (typing != null) done(); else onChange(next); }} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.line, opacity: off ? 0.4 : pressed ? 0.6 : 1 })}>
+        <Ionicons name={dir > 0 ? 'add' : 'remove'} size={20} color={t.text} />
+      </Pressable>
+    );
+  };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>{label}</Text>
+        <Text style={{ color: t.sub, fontSize: 12.5 }}>{when}</Text>
+        {usual ? <Text style={{ color: t.sub, fontSize: 12.5 }}>Usually {fmtHours(quarter(usual.hours))}</Text> : null}
+      </View>
+      {btn(-1)}
+      {typing != null ? (
+        <TextInput accessibilityLabel={`${label} hours`} autoFocus selectTextOnFocus keyboardType="decimal-pad" value={typing} onChangeText={setTyping} onBlur={done} style={{ width: 76, marginHorizontal: 4, paddingVertical: 8, borderRadius: 12, backgroundColor: t.line, color: t.text, textAlign: 'center', fontFamily: F.heavy, fontSize: 17 }} />
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${label}, every ${fmtHours(value)}`} accessibilityHint="Type the hours" onPress={() => { tap(); setTyping(String(value)); }} style={{ width: 84, paddingVertical: 10 }}>
+          <Text numberOfLines={1} style={{ color: t.text, textAlign: 'center', fontFamily: F.heavy, fontSize: 17 }}>{fmtHours(value)}</Text>
+        </Pressable>
+      )}
+      {btn(1)}
+    </View>
+  );
+}
+
+// How long between feeds. Used here and on Feeding patterns, which also passes what baby usually does.
+export function HowOften({ t, feed, setFeed, usual, name }: any) {
   const c = normalize(feed);
   const [other, setOther] = useState(false);
   const [typed, setTyped] = useState('');
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const saved = JSON.stringify(c.blocks);
-  useEffect(() => { setDraft(Object.fromEntries(PERIODS.map(([k]) => [k, String(c.blocks[k])]))); }, [saved]);
   const custom = !HOURS.includes(feed.hours);
+  const known = usual ? PERIODS.map(([k]) => k).filter((k) => usual[k]) : [];
   const saveHours = () => {
     const h = num(typed);
     if (!valid(h)) return Alert.alert('Enter a number from 0.5 to 12');
     setFeed({ ...feed, hours: h }); setTyped(''); setOther(false); tap();
   };
-  const saveBlocks = () => {
-    const blocks = Object.fromEntries(PERIODS.map(([k]) => [k, num(draft[k] ?? '')]));
-    if (Object.values(blocks).some((x) => !valid(x))) return Alert.alert('Check hours', 'Enter 0.5 to 12 hours for each period.');
-    setFeed({ ...c, smart: true, timeOfDayInitialized: true, blocks }); tap();
-  };
-  const changed = PERIODS.some(([k]) => num(draft[k] ?? '') !== c.blocks[k]);
+  return (
+    <Group t={t} title="How often" note={c.smart ? 'Tap − or + to change by 15 minutes, or tap the time to type hours. Uses the time the last feed started. These are reminders, not feeding targets or instructions to wait.' : undefined}>
+      <View style={{ paddingVertical: 12 }}><Seg t={t} items={[[false, 'Same all day'], [true, 'By time of day']]} value={!!c.smart} onChange={(v: boolean) => { if (v !== !!c.smart) setFeed(v ? enable(c) : { ...c, smart: false }); }} /></View>
+      {!c.smart ? (
+        <View style={{ paddingVertical: 12 }}>
+          <Seg t={t} items={[...HOURS.map((h) => [h, `${h}h`]), [0, custom ? fmtHours(feed.hours) : 'Other']]} value={other || custom ? 0 : feed.hours} onChange={(h: number) => { setOther(!h); if (h) setFeed({ ...feed, hours: h }); }} />
+          {other ? (
+            <View style={{ marginTop: 12 }}>
+              <Input t={t} style={{ backgroundColor: t.line }} placeholder="Hours, for example 2.75" keyboardType="decimal-pad" value={typed} onChangeText={setTyped} />
+              <Btn t={t} label="Use these hours" onPress={saveHours} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {c.smart ? PERIODS.map(([k, l, when]) => <StepRow key={k} t={t} label={l} when={when} usual={usual?.[k]} value={c.blocks[k]} onChange={(h: number) => setFeed({ ...c, blocks: { ...c.blocks, [k]: h } })} />) : null}
+      {c.smart && known.length ? (
+        <Pressable accessibilityRole="button" onPress={() => { tap(); usage.tapped('Fill in from pattern'); setFeed(apply(c, usual, known)); }} style={{ paddingVertical: 14 }}><Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 16, textAlign: 'center' }}>Fill in from {name}'s pattern</Text></Pressable>
+      ) : null}
+    </Group>
+  );
+}
+
+function FeedPage({ t, feed, setFeed }: any) {
   return (
     <View>
       <Group t={t} note="Counts from the start of each feed."><Toggle t={t} label="Remind me to feed" value={feed.on} onChange={(v: boolean) => setFeed({ ...feed, on: v })} /></Group>
-      <Group t={t} title="How often" note={c.smart ? 'Uses the time the last feed started. These are reminders, not feeding targets or instructions to wait.' : undefined}>
-        <View style={{ paddingVertical: 12 }}><Seg t={t} items={[[false, 'Same all day'], [true, 'By time of day']]} value={!!c.smart} onChange={(v: boolean) => { if (v !== !!c.smart) setFeed(v ? enable(c) : { ...c, smart: false }); }} /></View>
-        {!c.smart ? (
-          <View style={{ paddingVertical: 12 }}>
-            <Seg t={t} items={[...HOURS.map((h) => [h, `${h}h`]), [0, custom ? `${feed.hours}h` : 'Other']]} value={other || custom ? 0 : feed.hours} onChange={(h: number) => { setOther(!h); if (h) setFeed({ ...feed, hours: h }); }} />
-            {other ? (
-              <View style={{ marginTop: 12 }}>
-                <Input t={t} style={{ backgroundColor: t.line }} placeholder="Hours, for example 2.75" keyboardType="decimal-pad" value={typed} onChangeText={setTyped} />
-                <Btn t={t} label="Use these hours" onPress={saveHours} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        {c.smart ? PERIODS.map(([k, l, when]) => (
-          <View key={k} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
-            <View style={{ flex: 1 }}><Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>{l}</Text><Text style={{ color: t.sub, fontSize: 13 }}>{when}</Text></View>
-            <Input t={t} accessibilityLabel={`${l} hours`} style={{ width: 76, marginBottom: 0, paddingVertical: 10, textAlign: 'center', backgroundColor: t.line }} keyboardType="decimal-pad" selectTextOnFocus value={draft[k] ?? ''} onChangeText={(v: string) => setDraft({ ...draft, [k]: v })} />
-            <Text style={{ color: t.sub, marginLeft: 8 }}>hours</Text>
-          </View>
-        )) : null}
-        {c.smart && changed ? <View style={{ paddingVertical: 12 }}><Btn t={t} label="Save hours" onPress={saveBlocks} /></View> : null}
-      </Group>
+      <HowOften t={t} feed={feed} setFeed={setFeed} />
       <Group t={t} title="Alerts" note="Repeat sends the alert every 2 minutes, up to 3 more times, until you open the app. An iPhone on silent can still hold it back. Hold the notification to snooze.">
         <Pick t={t} label="Early heads-up" items={[[0, 'Off'], [10, '10 min'], [15, '15 min'], [30, '30 min']]} value={feed.lead} onChange={(v: number) => setFeed({ ...feed, lead: v })} />
         <Toggle t={t} label="Repeat at feed time" value={feed.alarm} onChange={(v: boolean) => setFeed({ ...feed, alarm: v })} />
@@ -286,6 +319,12 @@ function HelpPage({ t, version, links }: any) {
         {links.terms ? <Row t={t} label="Terms and community rules" onPress={() => Linking.openURL(links.terms)} /> : null}
       </Group>
       <Group t={t}>
+        <View style={{ paddingVertical: 14 }}>
+          <Text style={{ color: t.text, fontFamily: F.bold, fontSize: 16 }}>Information only</Text>
+          <Text style={{ color: t.sub, fontSize: 14, lineHeight: 20, marginTop: 3 }}>Newborn Rhythm keeps track of your own logs. It is not medical advice. Call your pediatrician with any concern.</Text>
+        </View>
+      </Group>
+      <Group t={t}>
         <Row t={t} label="Version" value={version} />
         <Row t={t} label="Version history" right={<Ionicons name={log ? 'chevron-up' : 'chevron-down'} size={18} color={t.sub} />} onPress={() => { tap(); setLog(!log); }} />
         {log ? (
@@ -340,7 +379,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
   useEffect(() => { if (active) usage.isAdmin().then(setAdmin); }, [active]);
   const phoneLook = prefs.mode === 'boy' ? 'boy' : 'girl';
   const pageKid = page.startsWith('baby:') ? kids.find((k: any) => k.id === page.slice(5)) ?? null : null;
-  const every = !feed.on ? 'Off' : normalize(feed).smart ? 'By time of day' : `Every ${feed.hours}h`;
+  const every = !feed.on ? 'Off' : normalize(feed).smart ? 'By time of day' : `Every ${fmtHours(feed.hours)}`;
   const look = `${(baby.sex ?? phoneLook) === 'boy' ? 'Boy' : 'Girl'} · ${prefs.appearance === 'light' ? 'Light' : prefs.appearance === 'dark' ? 'Dark' : 'Auto'}`;
   return (
     <ScrollView key={page} {...KB} scrollsToTop={active} contentContainerStyle={{ padding: 16, paddingBottom: 180 }}>
@@ -384,6 +423,7 @@ export default function Settings({ active, t, familyId, baby, kids = [], setKid,
             <Pick t={t} label="Light or dark" items={[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} value={prefs.appearance ?? 'auto'} onChange={(a: string) => setPrefs({ ...prefs, appearance: a })} />
           </Group>
           <Group t={t} title="Chat bubble" note="Hold the bubble, then drag it anywhere. It goes home when the app is closed."><Row t={t} label="Put it back in its spot" color={t.accent} right={null} onPress={() => { tap(); setPrefs({ ...prefs, fab: null }); }} /></Group>
+          <Group t={t} title="Bottom tabs" note="Hold any tab at the bottom, then drag it where you want it. Each phone keeps its own order."><Row t={t} label="Put the tabs back" color={t.accent} right={null} onPress={() => { tap(); setPrefs({ ...prefs, tabs: null }); }} /></Group>
         </View>
       ) : null}
       {page === 'ai' ? <AiPage t={t} ai={ai} setAi={setAi} /> : null}
