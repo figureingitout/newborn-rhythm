@@ -16,6 +16,7 @@ import { toRow, useLogs, Draft, Kind } from './lib/logs';
 import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, firstName, lookFor, pickKid } from './lib/kids';
 import { KidBar, Motif } from './lib/kidsUI';
 import { Confetti } from './lib/confetti';
+import { APPT_DAYS, apptBanners, type Appt } from './lib/appts';
 import { Keep, useTick } from './lib/keep';
 import { WeatherChip } from './lib/weather';
 import { DateField, TimeField } from './lib/pickers';
@@ -402,7 +403,7 @@ export default function App() {
       {tab !== 'Settings' ? <KidBar t={t} kids={kids} kidId={baby.id} setKid={(id: string) => { usage.tapped('Switch child'); setKid(id); }} /> : null}
       <View style={{ flex: 1 }}>
         {tab !== 'Today' && <LinearGradient pointerEvents="none" colors={[t.g1, t.g2, t.bg]} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 230 }} />}
-        <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
+        <Keep active={tab === 'Today'}><TodayTab active={tab === 'Today'} go={setTab} t={t} familyId={familyId} baby={baby} kids={kids} photoUri={photoUri} logs={logs} onChange={loadFamily} feed={feed} prefs={prefs} setPrefs={setPrefs} /></Keep>
         <Keep active={tab === 'Schedule'}><ScheduleMemo active={tab === 'Schedule'} t={t} familyId={familyId} babyId={baby.id} sync={sync} feed={feed} setFeed={setFeed} /></Keep>
         {tab === 'Community' && <Community t={t} />}
         <Keep active={tab === 'Reports'}><ReportsMemo active={tab === 'Reports'} t={t} familyId={familyId} babyId={baby.id} /></Keep>
@@ -936,7 +937,7 @@ const EntryRow = memo(function EntryRow({ e, t, unit, when, onOpen, onRemove }: 
 });
 
 const TodayTab = memo(Today);
-function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, feed, prefs, setPrefs, onChange }: any) {
+function Today({ active: showing, go, t, familyId, baby, kids = [], photoUri, logs, feed, prefs, setPrefs, onChange }: any) {
   const { entries, load: reload, write, pending }: ReturnType<typeof useLogs> = logs;
   useTick(showing);
   const [modal, setModal] = useState<Draft | null>(null);
@@ -946,6 +947,15 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
   const [gone, setGone] = useState<string[]>([]);
   useEffect(() => { AsyncStorage.getItem('gone_ms').then((v) => { if (v) setGone(JSON.parse(v)); }).catch(() => {}); }, []);
   const dismiss = (k: string) => { const n = [...gone, k]; setGone(n); AsyncStorage.setItem('gone_ms', JSON.stringify(n)).catch(() => {}); };
+  const [appts, setAppts] = useState<Appt[]>([]);
+  useEffect(() => {
+    if (!showing) return;
+    let on = true;
+    supabase.from('schedule_items').select('id,title,starts_at').eq('family_id', familyId).or(`baby_id.eq.${baby.id},baby_id.is.null`)
+      .gte('starts_at', new Date().toISOString()).lt('starts_at', new Date(Date.now() + (APPT_DAYS + 1) * 86400000).toISOString()).order('starts_at')
+      .then(({ data, error }: any) => { if (on && !error) setAppts(data ?? []); });
+    return () => { on = false; };
+  }, [familyId, baby.id, showing]);
   const [undo, setUndo] = useState<Draft | null>(null);
   const [profile, setProfile] = useState(false);
   const unit: Unit = prefs.unit;
@@ -1083,6 +1093,27 @@ function Today({ active: showing, t, familyId, baby, kids = [], photoUri, logs, 
                 {note ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 4 }}>{note}</Text> : null}
               </View>
               <Pressable onPress={() => { tap(); dismiss(m.key); }} hitSlop={12}>
+                <Ionicons name="close" size={20} color={t.sub} />
+              </Pressable>
+            </Card>
+          );
+        })}
+
+        {apptBanners(appts).filter((b) => !gone.includes(b.key)).map((b) => {
+          const tint = b.stage === 'today' ? '#E58A5B' : '#5B9BE8';
+          return (
+            <Card key={b.key} t={t} onPress={() => { tap(); go && go('Schedule'); }} style={{ flexDirection: 'row', alignItems: 'center', borderLeftWidth: 6, borderLeftColor: tint, backgroundColor: b.stage === 'soon' ? t.card : tint + (t.dark ? '40' : '2E') }}>
+              <Text style={{ fontSize: 30, marginRight: 12 }}>{b.emoji}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.text, fontFamily: F.bold }}>{b.text}</Text>
+                {b.note ? <Text style={{ color: t.sub, fontSize: 13, marginTop: 4 }}>{b.note}</Text> : null}
+                {b.doctor && b.stage !== 'soon' ? (
+                  <Pressable onPress={() => { tap(); go && go('Reports'); }} hitSlop={6} style={{ alignSelf: 'flex-start', marginTop: 8, backgroundColor: t.card, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }}>
+                    <Text style={{ color: tint, fontFamily: F.heavy, fontSize: 12 }}>Open feeding report</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <Pressable onPress={() => { tap(); dismiss(b.key); }} hitSlop={12} style={{ alignSelf: 'flex-start' }}>
                 <Ionicons name="close" size={20} color={t.sub} />
               </Pressable>
             </Card>
