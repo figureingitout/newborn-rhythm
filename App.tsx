@@ -972,7 +972,8 @@ function Today({ active: showing, go, t, familyId, baby, kids = [], photoUri, lo
   const overdue = nextDiff < 0;
   const feedProgress = lastFeed ? (Date.now() - +new Date(lastFeed.at)) / (feedHours * 3600000) : 0;
   const since8 = dayStart8();
-  const bottleOz = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
+  const bottles = entries.filter((e: Draft) => e.kind === 'bottle' && +new Date(e.at) >= since8);
+  const bottleOz = bottles.reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
   const pumpOz = entries.filter((e: Draft) => e.kind === 'pump' && +new Date(e.at) >= since8).reduce((a: number, e: Draft) => a + (e.oz ?? 0), 0);
   const detailItems: Draft[] = openTotal ? entries.filter((e: Draft) => e.kind === openTotal && (openTotal === 'sleep' ? (+new Date(e.end ?? e.at) >= dayStart || isActive(e)) : +new Date(e.at) >= since8)) : [];
 
@@ -1156,7 +1157,7 @@ function Today({ active: showing, go, t, familyId, baby, kids = [], photoUri, lo
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
           <Card t={t} onPress={() => { tap(); setOpenTotal('bottle'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.peach }}>
             <Text style={{ color: t.sub, fontSize: 11 }}>🍼 Bottle since midnight</Text>
-            <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(bottleOz)}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: t.text, fontFamily: F.heavy, fontSize: 20, marginTop: 2 }}>{fmtOzTotal(bottleOz)}<Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 13 }}> · {bottles.length} {bottles.length === 1 ? 'bottle' : 'bottles'}</Text></Text>
             <Text style={{ color: t.sub, fontSize: 11 }}>{fmtMlSub(bottleOz)}</Text>
           </Card>
           <Card t={t} onPress={() => { tap(); setOpenTotal('pump'); }} style={{ flex: 1, marginBottom: 0, justifyContent: 'center', borderLeftWidth: 6, borderLeftColor: PAL.pump }}>
