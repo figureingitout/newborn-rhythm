@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
+import { notAhead } from '../lib/logDates';
 import { Btn, Card, Chip, Empty, F, Input, KB, s } from '../lib/ui';
 
 const ASKS = ['Where can I buy size 1 diapers?', 'How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
@@ -27,7 +28,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
     setBusy(true); setA(''); setActs([]); setShops([]);
     const since = Date.now() - 86400000;
     const l = entries.filter((e: any) => +new Date(e.at) >= since);
-    const lastFeed = entries.find((e: any) => FEEDS.includes(e.kind));
+    const lastFeed = entries.find((e: any) => FEEDS.includes(e.kind) && notAhead(e));
     const sleepMin = Math.round(l.filter((e: any) => e.kind === 'sleep').reduce((x: number, e: any) => x + mins(e.at, e.end), 0));
     const age = baby?.birth_date ? `${Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date)) / 86400000))} days old. ` : '';
     const summary = await buildSummary(age);
@@ -80,7 +81,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
       const dia = ((d as any).data ?? []).map((x: any) => ({ at: +new Date(x.logged_at), kind: x.kind }));
       const slp = ((z as any).data ?? []).map((x: any) => ({ a: +new Date(x.started_at), b: x.ended_at ? +new Date(x.ended_at) : Math.min(Date.now(), +new Date(x.started_at) + 18 * 3600000) }));
       const agoTxt = (ms: number) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`; };
-      const lastOf = (arr: any[], fn: (x: any) => boolean) => arr.filter(fn).sort((p, q) => q.at - p.at)[0];
+      const lastOf = (arr: any[], fn: (x: any) => boolean) => arr.filter((x) => fn(x) && notAhead(x)).sort((p, q) => q.at - p.at)[0];
       const lf = lastOf(feeds, () => true);
       const lp = lastOf(dia, (x) => x.kind === 'pee');
       const lk = lastOf(dia, (x) => x.kind === 'poop');
