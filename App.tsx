@@ -14,6 +14,7 @@ import { forgetPhotos, usePhoto, Avatar } from './lib/photo';
 import { clearLocal, readBoot, writeBoot } from './lib/local';
 import { toRow, useLogs, Draft, Kind } from './lib/logs';
 import { feedIds, forKid, isFeedId, isRepeatId, lastFeedAt as kidLastFeed, firstName, lookFor, pickKid } from './lib/kids';
+import { latestPast, notAhead } from './lib/logDates';
 import { KidBar, Motif } from './lib/kidsUI';
 import { Confetti } from './lib/confetti';
 import { APPT_DAYS, apptBanners, type Appt } from './lib/appts';
@@ -685,7 +686,10 @@ function FeedbackModalOld({ t, familyId, screen, onClose }: any) {
 
 function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveFor, onDelete, kids = [], kidId, recent = [] }: { kids?: any[]; kidId?: string; recent?: Draft[]; familyId: string; t: T; draft: Draft; unit: Unit; onUnit: (u: Unit) => void; onClose: () => void; onSave: (d: Draft, oldPhoto?: string | null) => void; onDelete: (d: Draft) => void }) {
   const [kind, setKind] = useState<Kind>(draft.kind);
-  const [at, setAt] = useState(() => new Date(draft.at));
+  // `day` is the day this entry is for. A time that has not happened yet on that day moves to the day before.
+  const day = useRef(new Date(draft.at));
+  const settle = (d: Date) => latestPast(day.current, d.getHours(), d.getMinutes());
+  const [at, setAt] = useState(() => { const d = new Date(draft.at); return notAhead(draft) ? d : settle(d); });
   const [dur, setDur] = useState(() => (draft.end ? String(mins(draft.at, draft.end)) : ''));
   // A new bottle starts at this baby's last bottle (amount and what was in it).
   const lastBottleOz = useMemo(() => recentAmounts(recent, 'bottle')[0] ?? null, [recent]);
@@ -804,11 +808,11 @@ function EntryModal({ familyId, t, draft, unit, onUnit, onClose, onSave: onSaveF
         <Card t={t}>
           <View style={rowStyle}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
-            <DateField t={t} value={at} onChange={(d: Date) => { logTime('date picker ' + d.toLocaleString()); setAt((p: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), p.getHours(), p.getMinutes())); }} max={new Date()} />
+            <DateField t={t} value={at} onChange={(d: Date) => { logTime('date picker ' + d.toLocaleString()); day.current = d; setAt(settle); }} max={new Date()} />
           </View>
           <View style={[rowStyle, { marginTop: 10 }]}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Time</Text>
-            <TimeWheel t={t} value={at} onChange={setAt} />
+            <TimeWheel t={t} value={at} onChange={(f: (p: Date) => Date) => setAt((p) => settle(f(p)))} />
           </View>
         </Card>
 
@@ -959,8 +963,8 @@ function Today({ active: showing, go, t, familyId, baby, kids = [], photoUri, lo
   const active: Draft[] = entries.filter(isActive);
   const dayStart = Date.now() - 86400000;
   const last24 = entries.filter((e: Draft) => +new Date(e.at) >= dayStart);
-  const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind));
-  const lastDiaper = entries.find((e: Draft) => e.kind === 'pee' || e.kind === 'poop');
+  const lastFeed = entries.find((e: Draft) => FEEDS.includes(e.kind) && notAhead(e));
+  const lastDiaper = entries.find((e: Draft) => (e.kind === 'pee' || e.kind === 'poop') && notAhead(e));
   const sleepMin = entries.filter((e: Draft) => e.kind === 'sleep' && (e.end || isActive(e))).reduce((a: number, e: Draft) => a + Math.max(0, ((e.end ? +new Date(e.end) : Date.now()) - Math.max(+new Date(e.at), dayStart)) / 60000), 0);
   const feedHours = lastFeed ? hoursFor(feed, new Date(lastFeed.at)) : feed.hours;
   const nextAt = lastFeed ? +new Date(lastFeed.at) + feedHours * 3600000 : 0;

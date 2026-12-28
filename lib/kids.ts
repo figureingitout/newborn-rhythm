@@ -1,5 +1,7 @@
 // Helpers for families with more than one child. No React here, so they can be tested with node.
 
+import { notAhead } from './logDates.ts';
+
 export type Sex = 'girl' | 'boy';
 export type Kid = { id: string; name: string; birth_date?: string | null; photo_path?: string | null; sex?: Sex | null; created_at?: string };
 
@@ -14,9 +16,9 @@ export function forKid<E extends { babyId?: string | null }>(entries: E[], kidId
   return entries.filter((e) => !e.babyId || e.babyId === kidId);
 }
 
-// Newest feed start for a child. Entries are newest first.
-export function lastFeedAt(entries: { kind: string; at: string; babyId?: string | null }[], kidId: string, many: boolean, feeds: string[]): string | null {
-  const e = entries.find((x) => feeds.includes(x.kind) && (!many || x.babyId === kidId));
+// Newest feed start for a child. Entries are newest first. One dated in the future is skipped, or it would hide a late feed.
+export function lastFeedAt(entries: { kind: string; at: string; babyId?: string | null }[], kidId: string, many: boolean, feeds: string[], now = Date.now()): string | null {
+  const e = entries.find((x) => feeds.includes(x.kind) && (!many || x.babyId === kidId) && notAhead(x, now));
   return e ? e.at : null;
 }
 
