@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '0.9.42', notes: ['The overdue feed notice and reminders no longer go missing when a feed was saved with a later time by mistake.', 'Logging just after midnight: a time like 11:13 PM now goes to last night, not tonight.'] },
   { v: '0.9.41', notes: ['Today: the bottle total now also shows how many bottles were logged since midnight.'] },
   { v: '0.9.39', notes: ['Feeding patterns is easier to read: one plain sentence, a week of feeds at a glance, and your next feed times.', 'When feeds drift from your reminder, Feeding patterns offers the new time. Tap to use it or keep yours.', 'Set reminder times by hand with - and + buttons, in Feeding patterns or Settings.', 'Hold any tab at the bottom to move the tabs around. Settings > Look puts them back.', 'The "Information only" note moved from Today to Settings > Help and about.'] },
   { v: '0.9.38', notes: ['Appointment reminders on Today: anything on your Schedule shows as a banner from 3 days before, and it gets stronger the day before and the day of. Doctor visits add a packing tip and a shortcut to your feeding report.'] },
