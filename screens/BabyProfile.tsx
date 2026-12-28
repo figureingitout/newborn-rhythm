@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Avatar } from '../lib/photo';
 import { fullName } from '../lib/kids';
@@ -24,6 +24,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const [oz, setOz] = useState('');
   const [len, setLen] = useState('');
   const [head, setHead] = useState('');
+  const [fromDoc, setFromDoc] = useState(false);
   const [bLb, setBLb] = useState('');
   const [bOz, setBOz] = useState('');
   const [bLen, setBLen] = useState('');
@@ -51,8 +52,8 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   }, [baby.id, familyId]);
   useEffect(() => { load(); }, [load]);
   const items: any[] = [
-    ...meas.map((x) => ({ key: 'm' + x.id, id: x.id, home: true, date: String(x.measured_on), w: x.weight_oz == null ? null : Number(x.weight_oz), l: x.length_in == null ? null : Number(x.length_in), h: x.head_in == null ? null : Number(x.head_in) })),
-    ...visits.filter((x) => x.weight_oz != null || x.length_in != null || x.head_in != null).map((x) => ({ key: 'v' + x.id, home: false, label: 'Doctor visit', date: String(x.visited_at).slice(0, 10), w: x.weight_oz == null ? null : Number(x.weight_oz), l: x.length_in == null ? null : Number(x.length_in), h: x.head_in == null ? null : Number(x.head_in) })),
+    ...meas.map((x) => ({ key: 'm' + x.id, id: x.id, home: true, doctor: !!x.from_doctor, date: String(x.measured_on), w: x.weight_oz == null ? null : Number(x.weight_oz), l: x.length_in == null ? null : Number(x.length_in), h: x.head_in == null ? null : Number(x.head_in) })),
+    ...visits.filter((x) => x.weight_oz != null || x.length_in != null || x.head_in != null).map((x) => ({ key: 'v' + x.id, home: false, doctor: true, label: 'Doctor visit', date: String(x.visited_at).slice(0, 10), w: x.weight_oz == null ? null : Number(x.weight_oz), l: x.length_in == null ? null : Number(x.length_in), h: x.head_in == null ? null : Number(x.head_in) })),
   ];
   if (baby.birth_date && (birth.w != null || birth.l != null || birth.h != null)) items.push({ key: 'birth', home: false, label: 'Birth', date: String(baby.birth_date), w: birth.w, l: birth.l, h: birth.h });
   items.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -60,10 +61,10 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const lw = last('w'), ll = last('l'), lh = last('h');
   const ageDays = baby.birth_date ? Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date + 'T12:00:00')) / 86400000)) : null;
   const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
-  const resetForm = () => { setEditing(null); setOn(new Date()); setLb(''); setOz(''); setLen(''); setHead(''); };
+  const resetForm = () => { setEditing(null); setOn(new Date()); setLb(''); setOz(''); setLen(''); setHead(''); setFromDoc(false); };
   const openEdit = (i: any) => {
     tap(); setEditing(i); setOn(new Date(i.date.slice(0, 10) + 'T12:00:00'));
-    setLb(lbPart(i.w)); setOz(ozPart(i.w)); setLen(i.l == null ? '' : String(i.l)); setHead(i.h == null ? '' : String(i.h));
+    setLb(lbPart(i.w)); setOz(ozPart(i.w)); setLen(i.l == null ? '' : String(i.l)); setHead(i.h == null ? '' : String(i.h)); setFromDoc(!!i.doctor);
     scroller.current?.scrollTo({ y: Math.max(0, formY.current - 12), animated: true });
   };
   const saveMeas = async () => {
@@ -72,7 +73,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
     if ((w != null && (w <= 0 || w > 640)) || (l != null && (l < 10 || l > 45)) || (h != null && (h < 8 || h > 25))) return Alert.alert('Check the numbers', 'Weight is in pounds and ounces. Length and head are in inches.');
     setSaving(true);
     try {
-      const { data, error } = await supabase.from('baby_measurements').insert({ family_id: familyId, baby_id: baby.id, measured_on: iso(on), weight_oz: w, length_in: l, head_in: h }).select('id').single();
+      const { data, error } = await supabase.from('baby_measurements').insert({ family_id: familyId, baby_id: baby.id, measured_on: iso(on), weight_oz: w, length_in: l, head_in: h, ...(fromDoc ? { from_doctor: true } : {}) }).select('id').single();
       if (error) return Alert.alert('Could not save', error.message);
       if (editing) {
         // The database lets families add and delete measurements but not change them, so a change saves the new one and then removes the old one.
@@ -94,11 +95,12 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
     tap(); if (onChange) onChange(); load(); Alert.alert('Saved');
   };
   const sec = { color: t.sub, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase' as const, marginBottom: 8 };
-  const stat = (title: string, value: string, sub?: string) => (
+  const stat = (title: string, value: string, sub?: string, doctor?: boolean) => (
     <Card t={t} style={{ flex: 1, marginBottom: 0 }}>
       <Text style={{ color: t.sub, fontSize: 12 }}>{title}</Text>
       <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 17, marginTop: 4 }}>{value}</Text>
       {sub ? <Text style={{ color: t.sub, fontSize: 11, marginTop: 2 }}>{sub}</Text> : null}
+      {doctor ? <Text style={{ color: t.accent, fontFamily: F.semi, fontSize: 11, marginTop: 2 }}>🩺 Doctor</Text> : null}
     </Card>
   );
   const row = { flexDirection: 'row' as const, gap: 10 };
@@ -115,9 +117,9 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
         </View>
         <Text style={sec}>Latest measurements</Text>
         <View style={[row, { marginBottom: 14 }]}>
-          {stat('Weight', lw ? fmtW(lw.w) : '—', lw ? dateTxt(lw.date) : 'Not added yet')}
-          {stat('Length', ll ? `${r1(ll.l)} in` : '—', ll ? dateTxt(ll.date) : undefined)}
-          {stat('Head', lh ? `${r1(lh.h)} in` : '—', lh ? dateTxt(lh.date) : undefined)}
+          {stat('Weight', lw ? fmtW(lw.w) : '—', lw ? dateTxt(lw.date) : 'Not added yet', lw?.doctor)}
+          {stat('Length', ll ? `${r1(ll.l)} in` : '—', ll ? dateTxt(ll.date) : undefined, ll?.doctor)}
+          {stat('Head', lh ? `${r1(lh.h)} in` : '—', lh ? dateTxt(lh.date) : undefined, lh?.doctor)}
         </View>
         <View onLayout={(e) => { formY.current = e.nativeEvent.layout.y; }}>
         <Card t={t} style={editing ? { borderWidth: 2, borderColor: t.accent } : null}>
@@ -134,6 +136,10 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
             <View style={{ flex: 1 }}><Input t={t} placeholder="Length in" keyboardType="decimal-pad" value={len} onChangeText={setLen} /></View>
             <View style={{ flex: 1 }}><Input t={t} placeholder="Head in" keyboardType="decimal-pad" value={head} onChangeText={setHead} /></View>
           </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2, marginBottom: 14 }}>
+            <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>🩺 From the doctor</Text>
+            <Switch accessibilityLabel="From the doctor" value={fromDoc} onValueChange={setFromDoc} trackColor={{ true: t.accent, false: t.line }} />
+          </View>
           <Btn t={t} label={saving ? 'Saving...' : editing ? 'Save changes' : 'Save measurement'} onPress={saving ? undefined : saveMeas} />
           {editing ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Cancel" onPress={resetForm} /></View> : null}
         </Card>
@@ -144,6 +150,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.text, fontFamily: F.bold }}>{dateTxt(i.date)}{i.label ? ` · ${i.label}` : ''}</Text>
               <Text style={{ color: t.sub, marginTop: 2 }}>{[i.w != null ? fmtW(i.w) : null, i.l != null ? `${r1(i.l)} in long` : null, i.h != null ? `head ${r1(i.h)} in` : null].filter(Boolean).join(' · ')}</Text>
+              {i.home && i.doctor ? <Text style={{ color: t.accent, fontFamily: F.semi, fontSize: 13, marginTop: 2 }}>🩺 From the doctor</Text> : null}
             </View>
             {i.home ? (
               <View style={{ flexDirection: 'row', gap: 18 }}>
