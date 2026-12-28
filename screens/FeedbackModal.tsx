@@ -9,7 +9,6 @@ import { timeLog } from '../lib/timeLog';
 const KINDS: [string, string, string][] = [['idea', 'Idea', 'bulb'], ['problem', 'Problem', 'alert-circle'], ['love', 'Love it', 'heart']];
 const MODES: [string, string, string][] = [['ask', 'Ask', 'chatbubble-ellipses'], ['feedback', 'Feedback', 'create']];
 const VERSION: string = require('../app.json').expo.version;
-const SHOW_SCREENSHOT = false; // set to true to bring back the screenshot button
 const Seg = ({ t, items, value, onChange, big }: any) => (
   <View style={{ flexDirection: 'row', padding: 4, borderRadius: 20, backgroundColor: t.card, borderWidth: 1, borderColor: t.line }}>
     {items.map(([k, l, ic]: [string, string, string]) => {
@@ -84,7 +83,7 @@ export default function FeedbackModal({ t, familyId, screen, onClose, entries, b
             <Text style={{ color: t.text, fontFamily: F.heavy, fontSize: 26, marginBottom: 12 }}>Feedback</Text>
             <View style={{ marginBottom: 12 }}><Seg t={t} items={KINDS} value={kind} onChange={setKind} /></View>
             <Input t={t} placeholder="What is on your mind?" value={msg} onChangeText={setMsg} multiline maxLength={2000} style={{ minHeight: 120, textAlignVertical: 'top' }} />
-            {!SHOW_SCREENSHOT ? null : shot ? (
+            {shot ? (
               <View style={{ marginVertical: 12 }}>
                 <Image source={{ uri: shot.uri }} style={{ width: '100%', height: 240, borderRadius: 14 }} resizeMode="contain" />
                 <Pressable onPress={() => setShot(null)} style={{ marginTop: 8 }}><Text style={{ color: t.accent, fontFamily: F.bold }}>Remove screenshot</Text></Pressable>

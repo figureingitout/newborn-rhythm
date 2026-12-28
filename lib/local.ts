@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ASK_KEY } from './askHistory';
 
 // Small copies kept on this phone so the app opens right away. Cleared on sign-out.
 const BOOT = 'nr_boot_v1', LOGS = 'nr_logs_v1', PHOTOS = 'nr_photos_v1';
@@ -21,4 +22,4 @@ export const readLogs = async (familyId: string): Promise<any[] | null> => {
 export const writeLogs = (familyId: string, rows: any[]) => write(LOGS, { familyId, rows });
 export const readPhotos = async (): Promise<[string, { url: string; exp: number }][]> => (await read(PHOTOS)) ?? [];
 export const writePhotos = (v: [string, { url: string; exp: number }][]) => write(PHOTOS, v);
-export const clearLocal = () => Promise.all([BOOT, LOGS, PHOTOS].map((k) => AsyncStorage.removeItem(k).catch(() => {})));
+export const clearLocal = () => Promise.all([BOOT, LOGS, PHOTOS, ASK_KEY].map((k) => AsyncStorage.removeItem(k).catch(() => {})));
