@@ -1,6 +1,6 @@
 # App Store to-do list (things only you can do)
 
-Latest app build: v0.9.24 (not called 1.0 until you say the app is ready for public use).
+Latest app build: see "version" in app.json. It is the only place the version is set (the app shows it and Apple gets it from there). 1.0.16 matches App Store Connect, 2026-12-27.
 
 ## 1. Join Apple
 - [ ] Sign up for the Apple Developer Program: https://developer.apple.com/programs/enroll/ (paid yearly; approval can take a day or two)

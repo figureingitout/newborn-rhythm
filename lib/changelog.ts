@@ -1,4 +1,5 @@
 export const CHANGELOG: { v: string; notes: string[] }[] = [
+  { v: '1.0.16', notes: ['Forgot your password? The link now sits right under the password box when you sign in, and it fills in the email you typed.', 'The version number now matches the App Store.'] },
   { v: '0.9.43', notes: ['Reports: new All time view with everything since your first log, one bar per week.', 'Reports: see how much the daily bottle amount changes each week, in oz and ml.', 'Reports: a new bottle amount graph. Tap or slide across any graph to read a day or week.', 'Baby profile: tap Edit to fix a saved weight, length or head size.', 'Feedback can include a screenshot again.', 'Ask: answers based on a trusted page now link to it, and your past questions are kept on this phone.'] },
   { v: '0.9.42', notes: ['The overdue feed notice and reminders no longer go missing when a feed was saved with a later time by mistake.', 'Logging just after midnight: a time like 11:13 PM now goes to last night, not tonight.'] },
   { v: '0.9.41', notes: ['Today: the bottle total now also shows how many bottles were logged since midnight.'] },

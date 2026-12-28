@@ -23,7 +23,11 @@ export default function AuthWithReset({ t, children }: any) {
     setMsg(null);
     const { error } = await supabase.auth.resetPasswordForEmail(e);
     setBusy(false);
-    if (error) { setMsg(error.message); return; }
+    if (error) {
+      // Supabase's built-in mail only reaches the project's own team; everyone else needs custom SMTP switched on.
+      setMsg(/not authorized/i.test(error.message) ? 'We could not send an email to that address. Email builtbycommonsense@gmail.com for help.' : error.message);
+      return;
+    }
     setEmail(e);
     setStep('code');
     setMsg('If that email has an account, a code is on its way. Check your spam folder too.');
@@ -39,7 +43,8 @@ export default function AuthWithReset({ t, children }: any) {
     if (error) { setBusy(false); setMsg('That code did not work. It may have expired. Go back and request a new one.'); return; }
     const { error: e2 } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
-    if (e2) { setMsg(e2.message); return; }
+    // The code already signed them in, so this screen is gone by now. Only an alert is still visible.
+    if (e2) { Alert.alert('Password not changed', `${e2.message} You are signed in, but your old password still applies. To try again, sign out and tap Forgot password.`); return; }
     setOpen(false);
     reset();
     Alert.alert('Password changed', 'You are signed in with your new password.');
@@ -50,12 +55,7 @@ export default function AuthWithReset({ t, children }: any) {
 
   return (
     <View style={{ flex: 1 }}>
-      {children}
-      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 28, alignItems: 'center' }}>
-        <Pressable onPress={() => { tap(); setOpen(true); }} hitSlop={12}>
-          <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 15 }}>Forgot password?</Text>
-        </Pressable>
-      </View>
+      {children((typed: string) => { setEmail(typed.trim()); setOpen(true); })}
       <Modal visible={open} animationType="slide" onRequestClose={close}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.bg }}>
           <ScrollView contentContainerStyle={{ padding: 22, paddingTop: 70 }} keyboardShouldPersistTaps="handled">

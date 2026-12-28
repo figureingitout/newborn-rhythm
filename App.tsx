@@ -397,7 +397,7 @@ export default function App() {
   useEffect(() => { const id = setTimeout(hideSplash, 8000); return () => clearTimeout(id); }, []);
 
   if (!booted) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
-  if (!uid) return <AuthWithReset t={t}><Auth t={t} /></AuthWithReset>;
+  if (!uid) return <AuthWithReset t={t}>{(forgot: (email: string) => void) => <Auth t={t} onForgot={forgot} />}</AuthWithReset>;
   if (!familyId || !baby) return <Setup t={t} familyId={familyId} onDone={loadFamily} />;
   const openFeedback = () => setFbOpen(true);
 
@@ -565,7 +565,7 @@ function Ring({ size = 64, progress = 0, color, track, children, rider }: any) {
   );
 }
 
-function Auth({ t }: { t: T }) {
+function Auth({ t, onForgot }: { t: T; onForgot: (email: string) => void }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [signup, setSignup] = useState(false);
@@ -589,6 +589,11 @@ function Auth({ t }: { t: T }) {
           <Text style={{ color: t.sub, textAlign: 'center', marginBottom: 24 }}>Gentle tracking for the first months</Text>
           <Input t={t} placeholder="Email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} />
           <Input t={t} placeholder="Password" secureTextEntry value={pw} onChangeText={setPw} />
+          {signup ? null : (
+            <Pressable accessibilityRole="button" onPress={() => { tap(); onForgot(email); }} hitSlop={12} style={{ alignSelf: 'flex-end', marginTop: -2, marginBottom: 14 }}>
+              <Text style={{ color: t.accent, fontFamily: F.bold, fontSize: 15 }}>Forgot password?</Text>
+            </Pressable>
+          )}
           <Btn t={t} label={signup ? 'Create account' : 'Sign in'} onPress={go} />
           <Pressable onPress={() => setSignup(!signup)}><Text style={{ color: t.accent, textAlign: 'center', marginTop: 16, fontFamily: F.bold }}>{signup ? 'Have an account? Sign in' : 'New here? Create account'}</Text></Pressable>
           <Text style={{ color: t.sub, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Version {VERSION}</Text>
