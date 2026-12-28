@@ -160,10 +160,10 @@ export default function Report({ t, familyId, babyId, active = true }: any) {
   const thin = (n: number, i: number) => i % Math.ceil(n / 7) === 0; // at most 7 labels fit
   const move = (v: number) => (Math.abs(v) < 0.05 ? 'about the same' : `${v > 0 ? 'up' : 'down'} ${oz(Math.abs(v))} a day`);
   // One set of bars: a bar per day, or in All time a bar per week with that week's average day.
-  const bars = (title: string, data: number[], color: string, say: (v: number) => string) => {
-    if (!weeks) return <Bars key={title + key} t={t} title={`${title} each day`} data={data} labels={dl} color={color} hint="Tap a bar to see that day" say={(i: number) => `${dayName(i)}: ${say(data[i])}`} />;
-    const per = weeks.list.map((w) => w.at.reduce((x, i) => x + data[i], 0) / w.at.length);
-    return <Bars key={title + key} t={t} title={`${title} per day, by week`} data={per} labels={weeks.list.map((w, i) => (thin(per.length, i) ? md(w.start) : ''))} color={color} hint="Tap a bar to see that week" say={(i: number) => `${span(weeks.list[i])}: about ${say(r1(per[i]))} a day`} />;
+  const bars = (title: string, data: number[], color: string, say: (v: number) => string, weekly?: (number | null)[]) => {
+    if (!weeks) return <Bars key={title + key} t={t} title={`${title} each day`} data={data} labels={dl} color={color} hint="Tap a bar to see that day" say={(i: number) => `${dayName(i)}: ${+days[i] > now ? 'still to come' : say(data[i])}`} />;
+    const per: (number | null)[] = weekly ?? weeks.list.map((w) => w.at.reduce((x, i) => x + data[i], 0) / w.at.length);
+    return <Bars key={title + key} t={t} title={`${title} per day, by week`} data={per.map((v) => v ?? 0)} labels={weeks.list.map((w, i) => (thin(per.length, i) ? md(w.start) : ''))} color={color} hint="Tap a bar to see that week" say={(i: number) => `${span(weeks.list[i])}: ${per[i] == null ? 'no full days' : `about ${say(r1(per[i]!))} a day`}`} />;
   };
 
   const share = () => Share.share({ message: [
@@ -227,7 +227,7 @@ export default function Report({ t, familyId, babyId, active = true }: any) {
                     <View key={+w.start} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 9, borderTopWidth: 1, borderTopColor: t.line }}>
                       <Text style={{ color: t.text, fontFamily: F.semi, flex: 1 }}>{span(w)}</Text>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={{ color: t.text, fontFamily: F.bold }}>{w.avg == null ? 'No full days' : `${oz(w.avg)} a day`}</Text>
+                        <Text style={{ color: t.text, fontFamily: F.bold }}>{w.avg == null ? 'No full days yet' : `${oz(w.avg)} a day`}</Text>
                         {w.change != null ? <Text style={{ color: t.accent, fontFamily: F.semi, fontSize: 12 }}>{Math.abs(w.change) < 0.05 ? 'same as the week before' : `${w.change > 0 ? '+' : '−'}${oz(Math.abs(w.change))}`}</Text> : w.avg != null && !w.full ? <Text style={{ color: t.sub, fontSize: 12 }}>{w.days === 1 ? 'only 1 full day' : `only ${w.days} full days`}</Text> : null}
                       </View>
                     </View>
@@ -235,7 +235,7 @@ export default function Report({ t, familyId, babyId, active = true }: any) {
                   <Text style={{ color: t.sub, fontSize: 12, marginTop: 6 }}>Average of the days with a bottle logged. Today and the very first day are left out because they are not full days.</Text>
                 </Card>
               ) : null}
-              {bars('Bottle amount', bottle, '#F2A97E', oz)}
+              {bars('Bottle amount', bottle, '#F2A97E', oz, weeks?.list.map((w) => weeks.bottles.find((b) => +b.start === +w.start)?.avg ?? null))}
               {bars('Feeds', feeds, t.accent, (v) => `${v} ${v === 1 ? 'feed' : 'feeds'}`)}
               {bars('Sleep', sleepH, '#8E9BE8', hrs)}
               {bars('Diapers', days.map((_, i) => wet[i] + poop[i]), '#6FB7E8', (v) => `${v} ${v === 1 ? 'diaper' : 'diapers'}`)}
