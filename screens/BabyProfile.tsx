@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { Avatar } from '../lib/photo';
@@ -17,6 +17,9 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const [meas, setMeas] = useState<any[]>([]);
   const [visits, setVisits] = useState<any[]>([]);
   const [on, setOn] = useState(new Date());
+  const [editing, setEditing] = useState<any>(null); // the saved measurement being changed
+  const [saving, setSaving] = useState(false);
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null), formY = useRef(0);
   const [lb, setLb] = useState('');
   const [oz, setOz] = useState('');
   const [len, setLen] = useState('');
@@ -57,15 +60,32 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   const lw = last('w'), ll = last('l'), lh = last('h');
   const ageDays = baby.birth_date ? Math.max(0, Math.floor((Date.now() - +new Date(baby.birth_date + 'T12:00:00')) / 86400000)) : null;
   const ageTxt = ageDays == null ? '' : ageDays < 14 ? `${ageDays} days old` : ageDays < 70 ? `${Math.floor(ageDays / 7)} weeks old` : `${Math.floor(ageDays / 30.4)} months old`;
-  const addMeas = async () => {
+  const resetForm = () => { setEditing(null); setOn(new Date()); setLb(''); setOz(''); setLen(''); setHead(''); };
+  const openEdit = (i: any) => {
+    tap(); setEditing(i); setOn(new Date(i.date.slice(0, 10) + 'T12:00:00'));
+    setLb(lbPart(i.w)); setOz(ozPart(i.w)); setLen(i.l == null ? '' : String(i.l)); setHead(i.h == null ? '' : String(i.h));
+    scroller.current?.scrollTo({ y: Math.max(0, formY.current - 12), animated: true });
+  };
+  const saveMeas = async () => {
     const w = toOz(lb, oz), l = num(len), h = num(head);
     if (w == null && l == null && h == null) return Alert.alert('Add a measurement', 'Enter at least a weight, a length or a head size.');
     if ((w != null && (w <= 0 || w > 640)) || (l != null && (l < 10 || l > 45)) || (h != null && (h < 8 || h > 25))) return Alert.alert('Check the numbers', 'Weight is in pounds and ounces. Length and head are in inches.');
-    const { error } = await supabase.from('baby_measurements').insert({ family_id: familyId, baby_id: baby.id, measured_on: iso(on), weight_oz: w, length_in: l, head_in: h });
-    if (error) return Alert.alert('Could not save', error.message);
-    tap(); setLb(''); setOz(''); setLen(''); setHead(''); load();
+    setSaving(true);
+    try {
+      const { data, error } = await supabase.from('baby_measurements').insert({ family_id: familyId, baby_id: baby.id, measured_on: iso(on), weight_oz: w, length_in: l, head_in: h }).select('id').single();
+      if (error) return Alert.alert('Could not save', error.message);
+      if (editing) {
+        // The database lets families add and delete measurements but not change them, so a change saves the new one and then removes the old one.
+        const old = await supabase.from('baby_measurements').delete().eq('id', editing.id);
+        if (old.error) {
+          await supabase.from('baby_measurements').delete().eq('id', data.id);
+          return Alert.alert('Could not save', old.error.message);
+        }
+      }
+      tap(); resetForm(); load();
+    } finally { setSaving(false); }
   };
-  const del = (id: string) => Alert.alert('Delete this measurement?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { const { error } = await supabase.from('baby_measurements').delete().eq('id', id); if (error) Alert.alert('Could not delete', error.message); load(); } }]);
+  const del = (id: string) => Alert.alert('Delete this measurement?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { const { error } = await supabase.from('baby_measurements').delete().eq('id', id); if (error) Alert.alert('Could not delete', error.message); else if (editing?.id === id) resetForm(); load(); } }]);
   const saveDetails = async () => {
     const w = toOz(bLb, bOz), l = num(bLen), h = num(bHead);
     if ((w != null && (w <= 0 || w > 640)) || (l != null && (l < 10 || l > 45)) || (h != null && (h < 8 || h > 25))) return Alert.alert('Check the numbers', 'Weight is in pounds and ounces. Length and head are in inches.');
@@ -85,7 +105,7 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView {...KB} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+      <ScrollView {...KB} ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
           <View style={{ marginRight: 14 }}><Avatar uri={photoUri} size={72} t={t} /></View>
           <View style={{ flex: 1 }}>
@@ -99,8 +119,9 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
           {stat('Length', ll ? `${r1(ll.l)} in` : '—', ll ? dateTxt(ll.date) : undefined)}
           {stat('Head', lh ? `${r1(lh.h)} in` : '—', lh ? dateTxt(lh.date) : undefined)}
         </View>
-        <Card t={t}>
-          <Text style={sec}>Add a measurement</Text>
+        <View onLayout={(e) => { formY.current = e.nativeEvent.layout.y; }}>
+        <Card t={t} style={editing ? { borderWidth: 2, borderColor: t.accent } : null}>
+          <Text style={sec}>{editing ? 'Edit measurement' : 'Add a measurement'}</Text>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <Text style={{ color: t.text, fontSize: 16, fontFamily: F.semi }}>Date</Text>
             <DateField t={t} value={on} onChange={setOn} max={new Date()} />
@@ -113,8 +134,10 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
             <View style={{ flex: 1 }}><Input t={t} placeholder="Length in" keyboardType="decimal-pad" value={len} onChangeText={setLen} /></View>
             <View style={{ flex: 1 }}><Input t={t} placeholder="Head in" keyboardType="decimal-pad" value={head} onChangeText={setHead} /></View>
           </View>
-          <Btn t={t} label="Save measurement" onPress={addMeas} />
+          <Btn t={t} label={saving ? 'Saving...' : editing ? 'Save changes' : 'Save measurement'} onPress={saving ? undefined : saveMeas} />
+          {editing ? <View style={{ marginTop: 10 }}><Btn t={t} soft label="Cancel" onPress={resetForm} /></View> : null}
         </Card>
+        </View>
         <Text style={sec}>Growth history</Text>
         {items.length === 0 ? <Text style={{ color: t.sub, marginBottom: 14 }}>Nothing yet. Add a measurement above, or add weight and length to a doctor visit.</Text> : items.map((i) => (
           <Card key={i.key} t={t} style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -122,7 +145,12 @@ export default function BabyProfile({ t, familyId, baby, photoUri, onClose, onCh
               <Text style={{ color: t.text, fontFamily: F.bold }}>{dateTxt(i.date)}{i.label ? ` · ${i.label}` : ''}</Text>
               <Text style={{ color: t.sub, marginTop: 2 }}>{[i.w != null ? fmtW(i.w) : null, i.l != null ? `${r1(i.l)} in long` : null, i.h != null ? `head ${r1(i.h)} in` : null].filter(Boolean).join(' · ')}</Text>
             </View>
-            {i.home ? <Pressable onPress={() => del(i.id)} hitSlop={10}><Text style={{ color: t.accent, fontFamily: F.bold }}>Delete</Text></Pressable> : null}
+            {i.home ? (
+              <View style={{ flexDirection: 'row', gap: 18 }}>
+                <Pressable accessibilityRole="button" onPress={() => openEdit(i)} hitSlop={10}><Text style={{ color: t.accent, fontFamily: F.bold }}>Edit</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => del(i.id)} hitSlop={10}><Text style={{ color: t.sub, fontFamily: F.bold }}>Delete</Text></Pressable>
+              </View>
+            ) : null}
           </Card>
         ))}
         <Card t={t} style={{ marginTop: 6 }}>

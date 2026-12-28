@@ -2,17 +2,39 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
-import { Btn, Card, Chip, Empty, F, Input, KB, s } from '../lib/ui';
+import { Btn, Card, Chip, Empty, F, Input, KB, s, tap } from '../lib/ui';
+import { addAsk, Asked, clearAsks, readAsks, removeAsk, Source } from '../lib/askHistory';
 
 const ASKS = ['Where can I buy size 1 diapers?', 'How much has the baby eaten today?', 'Summarize the last week', 'How often should a newborn eat?', 'How many wet diapers are normal?', 'How much should a newborn sleep?'];
 const FEEDS = ['nurseL', 'nurseR', 'bottle'];
 const SHOW_TIPS = false; // tips are parked. Set to true to bring them back.
 const mins = (a: string, b: string | null) => Math.max(0, Math.round(((b ? +new Date(b) : Date.now()) - +new Date(a)) / 60000));
 
+// Trusted pages the answer was based on. An older server sends no list at all, and then nothing is shown.
+function Sources({ t, items }: { t: any; items?: Source[] }) {
+  if (!items) return null;
+  if (!items.length) return <Text style={{ color: t.sub, fontSize: 12, marginTop: 10 }}>No source page for this one. It came from your logs or the AI's general knowledge.</Text>;
+  return (
+    <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 10 }}>
+      <Text style={{ color: t.sub, fontFamily: F.bold, fontSize: 12, marginBottom: 4 }}>Where this comes from</Text>
+      {items.map((x) => (
+        <Pressable key={x.url} accessibilityRole="link" onPress={() => { Linking.openURL(x.url).catch(() => {}); }} style={{ paddingVertical: 6 }}>
+          <Text style={{ color: t.accent, fontFamily: F.bold }}>{x.title} ›</Text>
+          <Text style={{ color: t.sub, fontSize: 12 }}>{x.name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export default function Ask({ t, entries, baby, familyId, reload }: any) {
   const [q, setQ] = useState('');
   const [a, setA] = useState('');
+  const [sources, setSources] = useState<Source[] | undefined>();
+  const [past, setPast] = useState<Asked[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { let on = true; readAsks(familyId).then((v) => { if (on) setPast(v); }); return () => { on = false; }; }, [familyId]);
   const [tips, setTips] = useState<any[]>([]);
   const [all, setAll] = useState(false);
   const [acts, setActs] = useState<any[]>([]);
@@ -23,8 +45,9 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
   const today = tips.length ? tips[doy % tips.length] : null;
 
   const send = async () => {
-    if (!q.trim()) return;
-    setBusy(true); setA(''); setActs([]); setShops([]);
+    const asked = q.trim();
+    if (!asked || busy) return;
+    setBusy(true); setA(''); setSources(undefined); setActs([]); setShops([]);
     const since = Date.now() - 86400000;
     const l = entries.filter((e: any) => +new Date(e.at) >= since);
     const lastFeed = entries.find((e: any) => FEEDS.includes(e.kind));
@@ -33,10 +56,13 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
     const summary = await buildSummary(age);
     let userKey: string | null = null, userProvider: string | null = null;
     try { userKey = await SecureStore.getItemAsync('ai_key'); userProvider = await SecureStore.getItemAsync('ai_provider'); } catch {}
-    const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, actions: true, shop: true, nowLocal: new Date().toString(), logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
+    const { data, error } = await supabase.functions.invoke('ask-ai', { body: { question: q, actions: true, shop: true, sources: true, nowLocal: new Date().toString(), logSummary: summary, userKey: userKey || undefined, userProvider: userProvider || undefined } });
     let msg = data?.answer ?? data?.error ?? 'No answer.';
     if (error) { msg = 'The assistant is not available right now.'; try { const j = await (error as any).context.json(); if (j?.error) msg = j.error; } catch {} }
     setBusy(false); setA(msg); const all: any[] = Array.isArray(data?.actions) ? data.actions : []; setActs(all.filter((x: any) => x.type !== "shop")); setShops(all.filter((x: any) => x.type === "shop"));
+    const src: Source[] | undefined = !all.length && Array.isArray(data?.sources) ? data.sources.filter((x: any) => typeof x?.url === 'string' && x.url.startsWith('https://')) : undefined;
+    setSources(src);
+    if (!error && data?.answer && !all.some((x: any) => x.type !== 'shop')) setPast(await addAsk(familyId, { q: asked, a: msg, sources: src }));
   };
 
   const STORES: [string, string][] = [
@@ -112,7 +138,7 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{ASKS.map((x) => <Chip key={x} t={t} label={x} on={false} onPress={() => setQ(x)} />)}</View>
       <Input t={t} style={{ height: 90 }} multiline placeholder="Ask about feeding, sleep, diapers..." value={q} onChangeText={setQ} />
       <Btn t={t} label={busy ? 'Thinking...' : 'Ask'} onPress={send} />
-      {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text></Card> : null}
+      {a ? <Card t={t} style={{ marginTop: 12 }}><Text style={{ color: t.text, lineHeight: 22 }}>{a}</Text><Sources t={t} items={sources} /></Card> : null}
 
       {shops.map((x, i) => (
         <Card key={'shop' + i} t={t} style={{ marginTop: 12, borderLeftWidth: 6, borderLeftColor: t.accent }}>
@@ -132,6 +158,34 @@ export default function Ask({ t, entries, baby, familyId, reload }: any) {
           <View style={{ height: 8 }} />
           <Btn t={t} soft label="Cancel" onPress={() => setActs([])} />
         </Card>
+      ) : null}
+
+      {past.length ? (
+        <View style={{ marginTop: 18 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={[s.h2, { color: t.text }]}>Asked before</Text>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => Alert.alert('Clear all questions?', 'This removes them from this phone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: async () => { setOpen(null); setPast(await clearAsks(familyId)); } }])}><Text style={{ color: t.accent, fontFamily: F.bold }}>Clear</Text></Pressable>
+          </View>
+          {past.map((x) => {
+            const on = open === x.id;
+            return (
+              <Card key={x.id} t={t}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: on }} onPress={() => { tap(); setOpen(on ? null : x.id); }}>
+                  <Text numberOfLines={on ? undefined : 2} style={{ color: t.text, fontFamily: F.bold }}>{x.q}</Text>
+                  <Text style={{ color: t.sub, fontSize: 12, marginTop: 2 }}>{new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text>
+                </Pressable>
+                {on ? (
+                  <View style={{ marginTop: 10 }}>
+                    <Text style={{ color: t.text, lineHeight: 22 }}>{x.a}</Text>
+                    <Sources t={t} items={x.sources} />
+                    <Pressable accessibilityRole="button" hitSlop={8} onPress={async () => setPast(await removeAsk(familyId, x.id))} style={{ marginTop: 12 }}><Text style={{ color: t.sub, fontFamily: F.bold }}>Remove</Text></Pressable>
+                  </View>
+                ) : null}
+              </Card>
+            );
+          })}
+          <Text style={{ color: t.sub, fontSize: 12 }}>Your last 50 questions, kept only on this phone. Answers show what was true when you asked.</Text>
+        </View>
       ) : null}
 
       {SHOW_TIPS && (<>
